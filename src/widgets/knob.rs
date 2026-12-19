@@ -1,0 +1,326 @@
+use std::f32::consts::PI;
+use std::ops::RangeInclusive;
+
+use egui::{Align2, Pos2, Response, Sense, Shape, Stroke, Ui, Vec2, Widget, vec2};
+
+use crate::{Skin, Type, entry, metrics, text::paint_tracked, text::tracked_width};
+
+/// Ring arc start (bottom-left, 135°) and sweep (270°), screen coordinates (+Y down).
+const START: f32 = 0.75 * PI;
+const SWEEP: f32 = 1.5 * PI;
+
+/// Diameter class of a [`Knob`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KnobSize {
+    /// 112 px: HOME E1–E8 encoders.
+    #[default]
+    Large,
+    /// 88 px: page-level knob rows.
+    Medium,
+    /// 64 px: dense blocks (ADSR).
+    Small,
+    /// 20 px: matrix rows. No number or caption; write the value beside it.
+    Mini,
+}
+
+impl KnobSize {
+    /// Ring diameter in points.
+    #[must_use]
+    pub const fn diameter(self) -> f32 {
+        match self {
+            Self::Large => metrics::KNOB_LG,
+            Self::Medium => metrics::KNOB_MD,
+            Self::Small => metrics::KNOB_SM,
+            Self::Mini => metrics::KNOB_MINI,
+        }
+    }
+    const fn value_type(self) -> Option<Type> {
+        match self {
+            Self::Large => Some(Type::VALUE_XL),
+            Self::Medium => Some(Type::VALUE_XL.sized(20.0)),
+            Self::Small => Some(Type::VALUE_SM),
+            Self::Mini => None,
+        }
+    }
+}
+
+/// The value ring: a 1.2 px circle with a dot riding a 270° sweep from bottom-left, a 2.4 px
+/// arc from the start to the dot, the value in mono inside and a tracked caption under it.
+///
+/// The arc and dot are ink, and turn **accent** while dragged and whenever the value differs
+/// from [`stored`](Self::stored): the screen shows what has been edited.
+///
+/// Gestures: drag ↕ (220 px per range; Shift fine, 900 px), wheel ±1, Alt-click resets to
+/// [`default`](Self::default), double-click types (Enter sets, Escape cancels).
+///
+/// The returned [`Response`] reports `changed()`; with nih-plug, wrap edits in
+/// `begin_set_parameter` / `end_set_parameter` on `drag_started()` / `drag_stopped()`.
+///
+/// # Examples
+///
+/// ```
+/// # egui::__run_test_ui(|ui| {
+/// let mut cutoff = 62;
+/// let resp = ui.add(zerosize_ui::Knob::new(&mut cutoff, 0..=127).label("CUTOFF").slot("E1").stored(62));
+/// # let _ = resp.changed();
+/// # });
+/// ```
+#[must_use = "add it with `ui.add(...)`"]
+pub struct Knob<'a> {
+    value: &'a mut i32,
+    range: RangeInclusive<i32>,
+    default: Option<i32>,
+    stored: Option<i32>,
+    size: KnobSize,
+    label: &'a str,
+    slot: &'a str,
+    signed: bool,
+    format: Option<&'a dyn Fn(i32) -> String>,
+    id_salt: Option<egui::Id>,
+}
+
+impl<'a> Knob<'a> {
+    pub fn new(value: &'a mut i32, range: RangeInclusive<i32>) -> Self {
+        Self {
+            value,
+            range,
+            default: None,
+            stored: None,
+            size: KnobSize::Large,
+            label: "",
+            slot: "",
+            signed: false,
+            format: None,
+            id_salt: None,
+        }
+    }
+    /// Caption under the ring (upper case).
+    pub fn label(mut self, label: &'a str) -> Self {
+        self.label = label;
+        self
+    }
+    /// Encoder id above the ring, e.g. `"E1"`.
+    pub fn slot(mut self, slot: &'a str) -> Self {
+        self.slot = slot;
+        self
+    }
+    pub fn size(mut self, size: KnobSize) -> Self {
+        self.size = size;
+        self
+    }
+    /// The value Alt-click restores. Defaults to `stored`, else the range start.
+    pub fn default(mut self, v: i32) -> Self {
+        self.default = Some(v);
+        self
+    }
+    /// The value in the stored patch. A different current value draws the arc in accent.
+    pub fn stored(mut self, v: i32) -> Self {
+        self.stored = Some(v);
+        self
+    }
+    /// Prefix positive values with `+` (bipolar parameters).
+    pub fn signed(mut self, signed: bool) -> Self {
+        self.signed = signed;
+        self
+    }
+    /// Show the value as text (a note name, a unit). Typed entry reads it back.
+    pub fn format(mut self, f: &'a dyn Fn(i32) -> String) -> Self {
+        self.format = Some(f);
+        self
+    }
+    /// Disambiguate knobs that share a label.
+    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
+        self.id_salt = Some(egui::Id::new(salt));
+        self
+    }
+}
+
+fn arc_points(c: Pos2, r: f32, from: f32, to: f32) -> Vec<Pos2> {
+    let n = (((to - from) / SWEEP) * 64.0).ceil().max(2.0) as usize;
+    (0..=n)
+        .map(|i| {
+            let a = from + (to - from) * i as f32 / n as f32;
+            c + Vec2::angled(a) * r
+        })
+        .collect()
+}
+
+impl Widget for Knob<'_> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one gesture table and one drawing, kept together so they read as one widget"
+    )]
+    fn ui(self, ui: &mut Ui) -> Response {
+        let skin = Skin::current(ui.ctx());
+        let (lo, hi) = (*self.range.start(), *self.range.end());
+        let dia = self.size.diameter();
+        let mini = self.size == KnobSize::Mini;
+        let slot_h = if self.slot.is_empty() || mini {
+            0.0
+        } else {
+            Type::SUBLABEL.size + 14.0
+        };
+        let label_h = if self.label.is_empty() || mini {
+            0.0
+        } else {
+            metrics::SPACE_4 + Type::CAPTION.size
+        };
+        let label_w = if mini {
+            0.0
+        } else {
+            tracked_width(ui.painter(), Type::CAPTION, self.label)
+        };
+        let (rect, _) = ui.allocate_exact_size(
+            vec2(dia.max(label_w) + 4.0, slot_h + dia + label_h),
+            Sense::hover(),
+        );
+        let center = Pos2::new(rect.center().x, rect.top() + slot_h + dia * 0.5);
+        let circle = egui::Rect::from_center_size(center, Vec2::splat(dia + 8.0));
+        let id = ui.id().with((
+            "zs-knob",
+            self.id_salt.unwrap_or_else(|| egui::Id::new(self.label)),
+            self.slot,
+        ));
+        let mut resp = ui.interact(circle, id, Sense::click_and_drag());
+        let key = id.with("typed");
+
+        let signed = self.signed;
+        let plain = move |v: i32| {
+            if signed && v > 0 {
+                format!("+{v}")
+            } else {
+                v.to_string()
+            }
+        };
+        let fmt: &dyn Fn(i32) -> String = self.format.unwrap_or(&plain);
+        let span = (hi - lo).max(1) as f32;
+        let before = *self.value;
+        let alt = ui.input(|i| i.modifiers.alt);
+
+        if resp.clicked() && alt {
+            *self.value = self.default.or(self.stored).unwrap_or(lo).clamp(lo, hi);
+        } else if !resp.double_clicked() && !entry::is_open(ui.ctx(), key) {
+            let acc_id = id.with("acc");
+            if resp.drag_started() {
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(acc_id, *self.value as f32));
+            }
+            if resp.dragged() {
+                let d = resp.drag_delta();
+                let per_px = span
+                    / if ui.input(|i| i.modifiers.shift) {
+                        metrics::DRAG_FINE_PX
+                    } else {
+                        metrics::DRAG_PX
+                    };
+                let acc: f32 = ui
+                    .ctx()
+                    .data(|m| m.get_temp(acc_id))
+                    .unwrap_or(*self.value as f32);
+                let acc = (acc + (d.x * 0.5 - d.y) * per_px).clamp(lo as f32, hi as f32);
+                ui.ctx().data_mut(|m| m.insert_temp(acc_id, acc));
+                *self.value = acc.round() as i32;
+            }
+            if resp.hovered() {
+                // One wheel notch is one step: read the raw delta (egui spreads the smoothed one
+                // over several frames) and swallow the smoothed one so no parent scrolls.
+                let scroll = ui.input_mut(|i| {
+                    i.smooth_scroll_delta.y = 0.0;
+                    i.raw_scroll_delta.y
+                });
+                if scroll.abs() > 0.5 {
+                    *self.value = (*self.value + if scroll > 0.0 { 1 } else { -1 }).clamp(lo, hi);
+                }
+            }
+        }
+        if resp.double_clicked() && !alt && !mini {
+            entry::open(ui.ctx(), key, fmt(*self.value));
+        }
+        let read = |t: &str| entry::read(t, lo, hi, fmt);
+        if let Some(v) = entry::show(
+            ui,
+            key,
+            egui::Rect::from_center_size(center, vec2(dia * 0.8, 30.0)),
+            &read,
+        ) {
+            *self.value = v;
+        }
+        if *self.value != before {
+            resp.mark_changed();
+        }
+
+        let v = (*self.value).clamp(lo, hi);
+        let f = (v - lo) as f32 / span;
+        let hot = resp.dragged() || self.stored.is_some_and(|s| s != v);
+        let ink = if hot { skin.accent } else { skin.ink };
+        let r = dia * 0.5;
+        let p = ui.painter();
+        p.circle_stroke(
+            center,
+            r,
+            Stroke::new(
+                metrics::STROKE_RING,
+                if resp.hovered() {
+                    skin.ink_3()
+                } else {
+                    skin.line_hi()
+                },
+            ),
+        );
+        let end = START + SWEEP * f;
+        if f > 0.001 {
+            p.add(Shape::line(
+                arc_points(center, r, START, end),
+                Stroke::new(if mini { 1.5 } else { metrics::STROKE_ARC }, ink),
+            ));
+        }
+        p.circle_filled(
+            center + Vec2::angled(end) * r,
+            if mini { 2.5 } else { (r * 0.08).max(3.5) },
+            ink,
+        );
+
+        if let Some(style) = self.size.value_type()
+            && !entry::is_open(ui.ctx(), key)
+        {
+            let t = fmt(v);
+            let n = t.chars().count() as f32;
+            let size = style.size.min(dia * 0.62 / (n * 0.6));
+            paint_tracked(
+                p,
+                center,
+                Align2::CENTER_CENTER,
+                &t,
+                style.sized(size),
+                skin.ink,
+            );
+        }
+        if !mini && !self.slot.is_empty() {
+            paint_tracked(
+                p,
+                Pos2::new(center.x, rect.top()),
+                Align2::CENTER_TOP,
+                self.slot,
+                Type::SUBLABEL,
+                skin.ink_3(),
+            );
+        }
+        if !mini && !self.label.is_empty() {
+            let col = if resp.hovered() || resp.dragged() {
+                skin.ink
+            } else {
+                skin.ink_2()
+            };
+            paint_tracked(
+                p,
+                Pos2::new(center.x, center.y + r + metrics::SPACE_4),
+                Align2::CENTER_TOP,
+                self.label,
+                Type::CAPTION,
+                col,
+            );
+        }
+        resp.widget_info(|| egui::WidgetInfo::slider(true, f64::from(v), self.label));
+        resp
+    }
+}
