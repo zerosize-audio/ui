@@ -17,7 +17,7 @@ pub use hardware::{
     Bar, LevelMeter, METER_FALL_DB_S, METER_FLOOR_DB, METER_TOP_DB, Pad, PadState, Peaks, SliceRow,
     Waveform, caption_width, led, led_rgb, meter_ballistics, spinner,
 };
-pub use knob::{Knob, KnobSize};
+pub use knob::{Knob, KnobSize, KnobStyle};
 pub(crate) use layout::plate_frame;
 pub use layout::{Field, Label, body, faceplate, rule};
-pub use nav::{Header, Readout, TabBar};
+pub use nav::{Header, Readout, Spread, TabBar};

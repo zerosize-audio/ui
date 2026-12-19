@@ -232,12 +232,12 @@ impl Widget for Pad<'_> {
         let down = self.state.held || resp.is_pointer_button_down_on();
         let lit = down || self.state.led > 24;
         let p = ui.painter();
-        let r = CornerRadius::same(4);
+        let r = CornerRadius::same(crate::metrics::RADIUS_LG);
         p.rect_filled(rect, r, if down { skin.press() } else { skin.ground });
         let border = if down {
             skin.accent
         } else if resp.hovered() {
-            skin.ink_3()
+            skin.ink
         } else {
             skin.line_hi()
         };
@@ -486,10 +486,14 @@ impl Widget for Waveform<'_> {
         let (outer, mut resp) = ui.allocate_exact_size(self.size + vec2(0.0, 26.0), Sense::hover());
         let rect = Rect::from_min_size(outer.min, self.size);
         let p = ui.painter().clone();
-        p.rect_filled(rect, CornerRadius::same(4), skin.well());
+        p.rect_filled(
+            rect,
+            CornerRadius::same(crate::metrics::RADIUS_LG),
+            skin.well(),
+        );
         p.rect_stroke(
             rect,
-            CornerRadius::same(4),
+            CornerRadius::same(crate::metrics::RADIUS_LG),
             Stroke::new(1.0_f32, skin.line()),
             StrokeKind::Inside,
         );

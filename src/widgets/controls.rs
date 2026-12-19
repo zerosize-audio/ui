@@ -87,6 +87,7 @@ pub struct Button<'a> {
     strong: bool,
     icon: Option<Icon>,
     width: Option<f32>,
+    height: f32,
     active: bool,
 }
 
@@ -97,6 +98,7 @@ impl<'a> Button<'a> {
             strong: false,
             icon: None,
             width: None,
+            height: metrics::BUTTON_H,
             active: false,
         }
     }
@@ -113,6 +115,11 @@ impl<'a> Button<'a> {
         self.active = active;
         self
     }
+    /// Height: [`metrics::BUTTON_H`] (36) by default; [`metrics::ROW_H`] (30) in settings rows.
+    pub fn height(mut self, h: f32) -> Self {
+        self.height = h;
+        self
+    }
     /// Fixed width; otherwise the label plus 18 px padding each side.
     pub fn width(mut self, w: f32) -> Self {
         self.width = Some(w);
@@ -126,7 +133,7 @@ impl Widget for Button<'_> {
         let tw = tracked_width(ui.painter(), Type::BUTTON, self.text);
         let content = tw + self.icon.map_or(0.0, |_| Icon::SIZE + metrics::SPACE_3);
         let w = self.width.unwrap_or(content + 36.0);
-        let (rect, resp) = ui.allocate_exact_size(vec2(w, metrics::BUTTON_H), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, self.height), Sense::click());
         let on = ui.is_enabled();
         let border = match (on, resp.hovered(), self.strong) {
             (false, ..) => skin.line(),
@@ -154,14 +161,7 @@ impl Widget for Button<'_> {
         let left = rect.center().x - content / 2.0;
         let y = rect.center().y;
         if let Some(icon) = self.icon {
-            icon.paint(
-                p,
-                Pos2::new(
-                    left + Icon::SIZE / 2.0,
-                    y + Type::BUTTON.size * crate::text::CAP_DROP,
-                ),
-                color,
-            );
+            icon.paint(p, Pos2::new(left + Icon::SIZE / 2.0, y), color);
             paint_tracked(
                 p,
                 Pos2::new(left + Icon::SIZE + metrics::SPACE_3, y),
@@ -319,13 +319,17 @@ impl<S: AsRef<str>> Widget for Segment<'_, S> {
             .collect();
         let total =
             cap_w + widths.iter().sum::<f32>() + self.gap * widths.len().saturating_sub(1) as f32;
-        let h = self.style.size + 16.0;
+        // Tall enough for the baseline below centre plus the underline 5–7 px under it.
+        let h = 2.0 * (crate::text::row_baseline(0.0) + 8.0);
         let (rect, mut resp) = ui.allocate_exact_size(vec2(total, h), Sense::hover());
-        let y = rect.center().y - 2.0;
+        // Options and caption share the row baseline so a segment lines up with readouts.
+        let base = crate::text::row_baseline(rect.center().y);
+        let y = crate::text::center_for_baseline(base, self.style);
+        let cap_y = crate::text::center_for_baseline(base, Type::CAPTION);
         if let Some(c) = self.caption {
             paint_tracked(
                 &p,
-                Pos2::new(rect.left(), y),
+                Pos2::new(rect.left(), cap_y),
                 Align2::LEFT_CENTER,
                 c,
                 Type::CAPTION,
@@ -357,7 +361,7 @@ impl<S: AsRef<str>> Widget for Segment<'_, S> {
             );
             if on && self.mark == Mark::Underline {
                 // The underline spans the glyphs, not the trailing tracking.
-                let ul = Rect::from_min_size(Pos2::new(x, rect.bottom() - 2.0), vec2(*w, 2.0));
+                let ul = Rect::from_min_size(Pos2::new(x, base + 5.0), vec2(*w, 2.0));
                 p.rect_filled(ul, 0.0, skin.accent);
             }
             x += w + self.gap;
@@ -401,7 +405,7 @@ impl Widget for AmountSlider<'_> {
         let cap_w = tracked_width(&p, Type::CAPTION, self.caption);
         let pct_w = tracked_width(&p, Type::READOUT, "100%");
         let (rect, _) = ui.allocate_exact_size(
-            vec2(cap_w + 20.0 + self.track + 20.0 + pct_w, 24.0),
+            vec2(cap_w + 20.0 + self.track + 20.0 + pct_w, metrics::BUTTON_H),
             Sense::hover(),
         );
         let y = rect.center().y;
@@ -454,6 +458,7 @@ impl Widget for AmountSlider<'_> {
             Type::READOUT,
             skin.ink,
         );
+        resp.rect = rect;
         resp
     }
 }

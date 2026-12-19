@@ -106,13 +106,19 @@ pub fn show(ui: &mut Ui, key: Id, at: Rect, read: &dyn Fn(&str) -> Option<i32>) 
     let field = Rect::from_center_size(at.center(), vec2(at.width().max(76.0), 30.0));
     let layer = egui::LayerId::new(egui::Order::Foreground, key.with("zs-entry"));
     let mut fui = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(field));
-    fui.painter()
-        .rect_filled(field.expand(2.0), CornerRadius::same(3), skin.ground);
-    fui.painter()
-        .rect_filled(field, CornerRadius::same(2), skin.field());
+    fui.painter().rect_filled(
+        field.expand(2.0),
+        CornerRadius::same(crate::metrics::RADIUS_MD),
+        skin.ground,
+    );
+    fui.painter().rect_filled(
+        field,
+        CornerRadius::same(crate::metrics::RADIUS_MD),
+        skin.field(),
+    );
     fui.painter().rect_stroke(
         field,
-        CornerRadius::same(2),
+        CornerRadius::same(crate::metrics::RADIUS_MD),
         egui::Stroke::new(1.0_f32, if e.bad { skin.danger } else { skin.ink_3() }),
         egui::StrokeKind::Inside,
     );

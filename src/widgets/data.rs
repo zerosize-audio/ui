@@ -24,7 +24,7 @@ impl<'a, S: AsRef<str>> Switch<'a, S> {
         Self {
             options,
             selected,
-            size: vec2(220.0, 30.0),
+            size: vec2(220.0, metrics::ROW_H),
         }
     }
     pub fn size(mut self, w: f32, h: f32) -> Self {
@@ -128,7 +128,7 @@ impl<'a> NumberField<'a> {
             default,
             format: None,
             highlight: false,
-            size: vec2(80.0, 28.0),
+            size: vec2(80.0, metrics::ROW_H),
             id_salt: egui::Id::new(id_salt),
         }
     }
@@ -434,7 +434,7 @@ pub fn nav_switch(ui: &mut Ui, page: &str, setup_open: bool) -> Option<NavHit> {
     let tw = tracked_width(ui.painter(), Type::BUTTON, page) + 32.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(tw + 41.0, 32.0), Sense::hover());
     let p = ui.painter().clone();
-    let r = CornerRadius::same(4);
+    let r = CornerRadius::same(metrics::RADIUS_LG);
     p.rect_stroke(
         rect,
         r,
@@ -449,7 +449,11 @@ pub fn nav_switch(ui: &mut Ui, page: &str, setup_open: bool) -> Option<NavHit> {
             .interact(area, resp.id.with(part as u8), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         if a.hovered() {
-            p.rect_filled(area.shrink(1.0), CornerRadius::same(3), skin.field());
+            p.rect_filled(
+                area.shrink(1.0),
+                CornerRadius::same(metrics::RADIUS_MD),
+                skin.field(),
+            );
         }
         if a.clicked() {
             hit = Some(part);

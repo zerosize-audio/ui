@@ -5,9 +5,9 @@
 //! cargo run --release --example snapshot -- target/snapshots
 //! ```
 
-use std::collections::HashMap;
+mod support;
 
-use egui::{Color32, Context, Pos2, Rect, TextureId, UiBuilder, epaint, vec2};
+use egui::{Color32, Pos2, Rect, UiBuilder, vec2};
 use zerosize_ui::{
     AmountSlider, Backdrop, Bar, Button, Capsule, Header, Icon, Knob, Label, LevelMeter, Mark,
     Node, NodeLayout, NodeState, Pad, PadState, Peaks, Readout, Scanlines, Segment, Skin, SliceRow,
@@ -80,6 +80,7 @@ fn at(ui: &mut egui::Ui, rect: Rect, add: impl FnOnce(&mut egui::Ui)) {
 /// The HOME page, laid out absolutely on the 1280 × 960 canvas as the plugins do.
 fn home(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
     let plate = zerosize_ui::faceplate_with(ui, s.page, layers);
+    let tabbar = metrics::tabbar_rect(ui.max_rect());
     at(
         ui,
         Rect::from_min_size(Pos2::ZERO, vec2(metrics::CANVAS_W, metrics::HEADER_H)),
@@ -202,21 +203,14 @@ fn home(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
             },
         );
     }
-    at(
-        ui,
-        Rect::from_min_max(
-            Pos2::new(plate.left(), plate.bottom() - metrics::TABBAR_H),
-            plate.right_bottom(),
-        ),
-        |ui| {
-            ui.add(TabBar::new(
-                &mut s.page,
-                &[
-                    "HOME", "PROGRAMS", "OSC", "FILTER", "AMP", "MOD", "FX", "SETUP",
-                ],
-            ));
-        },
-    );
+    at(ui, tabbar, |ui| {
+        ui.add(TabBar::new(
+            &mut s.page,
+            &[
+                "HOME", "PROGRAMS", "OSC", "FILTER", "AMP", "MOD", "FX", "SETUP",
+            ],
+        ));
+    });
 }
 
 /// A hardware outline drawn with plain egui lines: the slot a plugin's GL renderer fills.
@@ -308,7 +302,8 @@ impl Backdrop for WireBox {
 )]
 fn play(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
     let skin = Skin::current(ui.ctx());
-    let plate = zerosize_ui::faceplate_with(ui, 0, layers);
+    zerosize_ui::chrome_with(ui, zerosize_ui::Chrome::Rules, 0, layers);
+    let tabbar = zerosize_ui::Chrome::Rules.tabbar(ui.max_rect());
     at(
         ui,
         Rect::from_min_max(Pos2::new(40.0, 0.0), Pos2::new(1240.0, metrics::HEADER_H)),
@@ -388,7 +383,8 @@ fn play(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
                         Knob::new(&mut s.knobs[i], 0..=127)
                             .label(label)
                             .stored(s.stored[i])
-                            .id_salt(("play", i)),
+                            .id_salt(("play", i))
+                            .style(zerosize_ui::KnobStyle::Dot),
                     );
                     ui.add_space(6.0);
                     match i {
@@ -434,19 +430,12 @@ fn play(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
             });
         },
     );
-    at(
-        ui,
-        Rect::from_min_max(
-            Pos2::new(plate.left(), plate.bottom() - metrics::TABBAR_H),
-            plate.right_bottom(),
-        ),
-        |ui| {
-            ui.add(TabBar::new(
-                &mut s.tab,
-                &["PLAY", "BANK", "SEQUENCE", "SETUP"],
-            ));
-        },
-    );
+    at(ui, tabbar, |ui| {
+        ui.add(
+            TabBar::new(&mut s.tab, &["PLAY", "BANK", "SEQUENCE", "SETUP"])
+                .spread(zerosize_ui::Spread::Edges),
+        );
+    });
     let _ = skin;
 }
 
@@ -456,7 +445,8 @@ fn play(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
 )]
 /// Digicore's BANK page: list with reorder arrows, waveform with crop, fields and switch.
 fn bank(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
-    let plate = zerosize_ui::faceplate_with(ui, 1, layers);
+    zerosize_ui::chrome_with(ui, zerosize_ui::Chrome::Rules, 1, layers);
+    let tabbar = zerosize_ui::Chrome::Rules.tabbar(ui.max_rect());
     at(
         ui,
         Rect::from_min_max(Pos2::new(40.0, 0.0), Pos2::new(1240.0, metrics::HEADER_H)),
@@ -520,16 +510,35 @@ fn bank(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
         Rect::from_min_size(Pos2::new(610.0, 90.0), vec2(630.0, 600.0)),
         |ui| {
             ui.spacing_mut().item_spacing.y = 16.0;
-            ui.horizontal(|ui| {
-                ui.add(
-                    Label::caption("02")
-                        .style(zerosize_ui::Type::TITLE.sized(64.0))
-                        .ink(),
-                );
-                ui.add(
-                    Label::title("tape-shuffle-120").style(zerosize_ui::Type::TITLE.sized(34.0)),
-                );
-            });
+            // Number and name share one baseline, as in Digicore: place both by it.
+            let (row, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 64.0), egui::Sense::hover());
+            let base = row.top() + 52.0;
+            let big = zerosize_ui::Type::TITLE.sized(64.0);
+            let name = zerosize_ui::Type::TITLE.sized(34.0);
+            let ink = Skin::current(ui.ctx()).ink;
+            let num = zerosize_ui::paint_tracked(
+                ui.painter(),
+                Pos2::new(
+                    row.left(),
+                    zerosize_ui::text::center_for_baseline(base, big),
+                ),
+                egui::Align2::LEFT_CENTER,
+                "02",
+                big,
+                ink,
+            );
+            zerosize_ui::paint_tracked(
+                ui.painter(),
+                Pos2::new(
+                    num.right() + 18.0,
+                    zerosize_ui::text::center_for_baseline(base, name),
+                ),
+                egui::Align2::LEFT_CENTER,
+                "tape-shuffle-120",
+                name,
+                ink,
+            );
             ui.add(
                 Waveform::new(&s.peaks)
                     .slices(16)
@@ -553,185 +562,33 @@ fn bank(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
             );
         },
     );
-    at(
-        ui,
-        Rect::from_min_max(
-            Pos2::new(plate.left(), plate.bottom() - metrics::TABBAR_H),
-            plate.right_bottom(),
-        ),
-        |ui| {
-            let mut tab = 1;
-            ui.add(TabBar::new(
-                &mut tab,
-                &["PLAY", "BANK", "SEQUENCE", "SETUP"],
-            ));
-        },
-    );
-}
-
-// ---------------------------------------------------------------- software rasterizer
-
-struct Canvas {
-    w: usize,
-    h: usize,
-    px: Vec<[f32; 4]>,
-}
-
-impl Canvas {
-    fn blend(&mut self, x: usize, y: usize, src: [f32; 4]) {
-        let d = &mut self.px[y * self.w + x];
-        for k in 0..4 {
-            d[k] = src[k] + d[k] * (1.0 - src[3]);
-        }
-    }
-
-    fn triangle(&mut self, v: [&epaint::Vertex; 3], tex: &Texture, clip: Rect) {
-        let [a, b, c] = v.map(|v| v.pos);
-        let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-        if area.abs() < 1e-6 {
-            return;
-        }
-        let x0 = a.x.min(b.x).min(c.x).max(clip.left()).max(0.0).floor() as usize;
-        let x1 =
-            (a.x.max(b.x)
-                .max(c.x)
-                .min(clip.right())
-                .min(self.w as f32)
-                .ceil() as usize)
-                .min(self.w);
-        let y0 = a.y.min(b.y).min(c.y).max(clip.top()).max(0.0).floor() as usize;
-        let y1 =
-            (a.y.max(b.y)
-                .max(c.y)
-                .min(clip.bottom())
-                .min(self.h as f32)
-                .ceil() as usize)
-                .min(self.h);
-        for y in y0..y1 {
-            for x in x0..x1 {
-                let p = Pos2::new(x as f32 + 0.5, y as f32 + 0.5);
-                let w0 = ((b.x - p.x) * (c.y - p.y) - (b.y - p.y) * (c.x - p.x)) / area;
-                let w1 = ((c.x - p.x) * (a.y - p.y) - (c.y - p.y) * (a.x - p.x)) / area;
-                let w2 = 1.0 - w0 - w1;
-                if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
-                    continue;
-                }
-                let lerp =
-                    |f: &dyn Fn(&epaint::Vertex) -> f32| w0 * f(v[0]) + w1 * f(v[1]) + w2 * f(v[2]);
-                let t = tex.sample(lerp(&|v| v.uv.x), lerp(&|v| v.uv.y));
-                let col: [f32; 4] = std::array::from_fn(|k| {
-                    lerp(&|v| f32::from(v.color.to_array()[k]) / 255.0) * t[k]
-                });
-                self.blend(x, y, col);
-            }
-        }
-    }
-}
-
-struct Texture {
-    w: usize,
-    h: usize,
-    px: Vec<Color32>,
-}
-
-impl Texture {
-    fn sample(&self, u: f32, v: f32) -> [f32; 4] {
-        let x = ((u * self.w as f32) as usize).min(self.w - 1);
-        let y = ((v * self.h as f32) as usize).min(self.h - 1);
-        self.px[y * self.w + x]
-            .to_array()
-            .map(|c| f32::from(c) / 255.0)
-    }
+    at(ui, tabbar, |ui| {
+        let mut tab = 1;
+        ui.add(
+            TabBar::new(&mut tab, &["PLAY", "BANK", "SEQUENCE", "SETUP"])
+                .spread(zerosize_ui::Spread::Edges),
+        );
+    });
 }
 
 /// A page: draws into the editor's root `Ui` with the state and backdrop layers.
 type Page = fn(&mut egui::Ui, &mut State, &mut [&mut dyn Backdrop]);
 
 fn render(skin: Skin, page: Page, scanlines: bool, path: &std::path::Path) {
-    let ctx = Context::default();
-    zerosize_ui::install(&ctx, skin);
-    let screen = Rect::from_min_size(Pos2::ZERO, vec2(metrics::CANVAS_W, metrics::CANVAS_H));
     let mut state = State::default();
-    let mut textures: HashMap<TextureId, Texture> = HashMap::new();
-    let mut last = None;
-    for frame in 0..3 {
-        let input = egui::RawInput {
-            screen_rect: Some(screen),
-            time: Some(f64::from(frame) * 0.1),
-            ..Default::default()
-        };
-        let out = ctx.run(input, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
-                    let mut wire = WireBox { t: 0.0 };
-                    let mut lines = Scanlines::default();
-                    if scanlines {
-                        page(ui, &mut state, &mut [&mut wire, &mut lines]);
-                    } else {
-                        page(ui, &mut state, &mut [&mut wire]);
-                    }
-                });
-        });
-        for (id, delta) in &out.textures_delta.set {
-            let (w, h) = (delta.image.width(), delta.image.height());
-            let px: Vec<Color32> = match &delta.image {
-                egui::ImageData::Color(img) => img.pixels.clone(),
-                egui::ImageData::Font(img) => img.srgba_pixels(None).collect(),
-            };
-            match delta.pos {
-                None => {
-                    textures.insert(*id, Texture { w, h, px });
-                }
-                Some([ox, oy]) => {
-                    let t = textures
-                        .get_mut(id)
-                        .expect("partial update of a known texture");
-                    for y in 0..h {
-                        t.px[(oy + y) * t.w + ox..(oy + y) * t.w + ox + w]
-                            .copy_from_slice(&px[y * w..(y + 1) * w]);
-                    }
-                }
-            }
+    let size = vec2(metrics::CANVAS_W, metrics::CANVAS_H);
+    let image = support::render(skin, size, 1.0, |ui| {
+        let mut wire = WireBox { t: 0.0 };
+        let mut lines = Scanlines::default();
+        if scanlines {
+            page(ui, &mut state, &mut [&mut wire, &mut lines]);
+        } else {
+            page(ui, &mut state, &mut [&mut wire]);
         }
-        last = Some(out);
-    }
-    let out = last.expect("rendered at least one frame");
-    let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
-    let (w, h) = (metrics::CANVAS_W as usize, metrics::CANVAS_H as usize);
-    let g = skin.ground.to_array().map(|c| f32::from(c) / 255.0);
-    let mut canvas = Canvas {
-        w,
-        h,
-        px: vec![g; w * h],
-    };
-    for p in prims {
-        if let epaint::Primitive::Mesh(mesh) = p.primitive {
-            let tex = &textures[&mesh.texture_id];
-            for tri in mesh.indices.chunks_exact(3) {
-                canvas.triangle(
-                    [
-                        &mesh.vertices[tri[0] as usize],
-                        &mesh.vertices[tri[1] as usize],
-                        &mesh.vertices[tri[2] as usize],
-                    ],
-                    tex,
-                    p.clip_rect,
-                );
-            }
-        }
-    }
-    let bytes: Vec<u8> = canvas
-        .px
-        .iter()
-        .flat_map(|p| [p[0], p[1], p[2]].map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8))
-        .collect();
-    let file = std::fs::File::create(path).expect("create png");
-    let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
-    enc.set_color(png::ColorType::Rgb);
-    enc.write_header()
-        .and_then(|mut wr| wr.write_image_data(&bytes))
-        .expect("write png");
+        let design = (metrics::CANVAS_W as u32, metrics::CANVAS_H as u32);
+        let _ = zerosize_ui::window::resize_grip(ui, design, design, 1.0);
+    });
+    image.save(path);
 }
 
 fn main() {

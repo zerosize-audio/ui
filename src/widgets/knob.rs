@@ -5,6 +5,11 @@ use egui::{Align2, Pos2, Response, Sense, Shape, Stroke, Ui, Vec2, Widget, vec2}
 
 use crate::{Skin, Type, entry, metrics, text::paint_tracked, text::tracked_width};
 
+/// Slot id line above the ring: its caps centre 22 px above the ring (Bluebox).
+const KNOB_SLOT_H: f32 = 22.0 + Type::SUBLABEL.size / 2.0;
+/// Gap from the ring to the caption's caps: their centre 18 px under the ring (Bluebox).
+const KNOB_LABEL_GAP: f32 = 18.0 - Type::CAPTION.size / 2.0;
+
 /// Ring arc start (bottom-left, 135°) and sweep (270°), screen coordinates (+Y down).
 const START: f32 = 0.75 * PI;
 const SWEEP: f32 = 1.5 * PI;
@@ -44,6 +49,17 @@ impl KnobSize {
     }
 }
 
+/// How a [`Knob`] shows its value on the ring.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KnobStyle {
+    /// A 2.4 px arc from the start to the dot, always (Bluebox, K5000RS).
+    #[default]
+    Arc,
+    /// The dot alone; the arc appears, in accent, only while dragged or changed (VXT,
+    /// Digicore).
+    Dot,
+}
+
 /// The value ring: a 1.2 px circle with a dot riding a 270° sweep from bottom-left, a 2.4 px
 /// arc from the start to the dot, the value in mono inside and a tracked caption under it.
 ///
@@ -72,6 +88,7 @@ pub struct Knob<'a> {
     default: Option<i32>,
     stored: Option<i32>,
     size: KnobSize,
+    style: KnobStyle,
     label: &'a str,
     slot: &'a str,
     signed: bool,
@@ -87,6 +104,7 @@ impl<'a> Knob<'a> {
             default: None,
             stored: None,
             size: KnobSize::Large,
+            style: KnobStyle::Arc,
             label: "",
             slot: "",
             signed: false,
@@ -106,6 +124,11 @@ impl<'a> Knob<'a> {
     }
     pub fn size(mut self, size: KnobSize) -> Self {
         self.size = size;
+        self
+    }
+    /// Arc or dot only. Pick one per plugin.
+    pub fn style(mut self, style: KnobStyle) -> Self {
+        self.style = style;
         self
     }
     /// The value Alt-click restores. Defaults to `stored`, else the range start.
@@ -158,12 +181,12 @@ impl Widget for Knob<'_> {
         let slot_h = if self.slot.is_empty() || mini {
             0.0
         } else {
-            Type::SUBLABEL.size + 14.0
+            KNOB_SLOT_H
         };
         let label_h = if self.label.is_empty() || mini {
             0.0
         } else {
-            metrics::SPACE_4 + Type::CAPTION.size
+            KNOB_LABEL_GAP + Type::CAPTION.size
         };
         let label_w = if mini {
             0.0
@@ -268,7 +291,7 @@ impl Widget for Knob<'_> {
             ),
         );
         let end = START + SWEEP * f;
-        if f > 0.001 {
+        if f > 0.001 && (hot || self.style == KnobStyle::Arc) {
             p.add(Shape::line(
                 arc_points(center, r, START, end),
                 Stroke::new(if mini { 1.5 } else { metrics::STROKE_ARC }, ink),
@@ -298,8 +321,8 @@ impl Widget for Knob<'_> {
         if !mini && !self.slot.is_empty() {
             paint_tracked(
                 p,
-                Pos2::new(center.x, rect.top()),
-                Align2::CENTER_TOP,
+                Pos2::new(center.x, rect.top() + Type::SUBLABEL.size / 2.0),
+                Align2::CENTER_CENTER,
                 self.slot,
                 Type::SUBLABEL,
                 skin.ink_3(),
@@ -313,13 +336,18 @@ impl Widget for Knob<'_> {
             };
             paint_tracked(
                 p,
-                Pos2::new(center.x, center.y + r + metrics::SPACE_4),
-                Align2::CENTER_TOP,
+                Pos2::new(
+                    center.x,
+                    center.y + r + KNOB_LABEL_GAP + Type::CAPTION.size / 2.0,
+                ),
+                Align2::CENTER_CENTER,
                 self.label,
                 Type::CAPTION,
                 col,
             );
         }
+        // Report the whole widget (slot line, ring, caption), not just the ring's hit area.
+        resp.rect = rect;
         resp.widget_info(|| egui::WidgetInfo::slider(true, f64::from(v), self.label));
         resp
     }

@@ -61,7 +61,34 @@ create_egui_editor(
 )
 ```
 
-Editors are a fixed 1280 × 960 logical canvas (`metrics::CANVAS_W` and `metrics::CANVAS_H`). To scale them, use egui's `pixels_per_point` (50, 75, 100 or 125 %); never reflow the layout. `examples/snapshot.rs` builds a complete HOME page and is the reference layout.
+Editors are a fixed logical canvas (1280 × 960 by default) (`metrics::CANVAS_W` and `metrics::CANVAS_H`). To scale them, use egui's `pixels_per_point` (50, 75, 100 or 125 %); never reflow the layout. `examples/snapshot.rs` builds a complete HOME page and is the reference layout.
+
+## Layout rules
+
+The kit enforces these; follow them in hand-drawn parts too.
+
+| Rule | Value |
+|---|---|
+| Window margins | content 40 px from the window edge on every side; header tools end 40 px from the right edge |
+| Header | 60 px; readouts start 48 px after the wordmark, 40 px apart |
+| Tab bar | hairline 80 px above the window's bottom edge, active-tab dot 18 px under it, labels centred 44 px under it (`metrics::tabbar_rect`, `Chrome::tabbar`) |
+| Text in a row | one shared baseline: the row centre plus half a READOUT cap height (`text::row_baseline`). Readouts, status, segments and captions in one row line up |
+| Centred text | egui centres Geist's capitals on the anchor exactly (`examples/measure.rs`); no optical drop |
+| Heights | 36 buttons and capsules (`BUTTON_H`), 30 settings controls (`ROW_H`), 40 standalone fields (`FIELD_H`) |
+| Radii | 3 for anything pressed, typed or picked (`RADIUS_MD`); 4 for containers: frame, pads, wells, nav box (`RADIUS_LG`); 2 inside switches (`RADIUS_SM`) |
+| Knob | slot id 22 px above the ring, caption 18 px below it (caps centres) |
+| Hover | actions (buttons, capsules, pads) brighten the outline to ink; value boxes (fields, number fields) to `ink_3` |
+| Responses | every widget's `Response::rect` is its whole allocated area |
+
+Per-plugin choices, one per plugin:
+
+- `KnobStyle::Arc` (Bluebox, K5000RS): an arc from the start to the dot, always. `KnobStyle::Dot` (VXT, Digicore): the dot only, and the arc in accent while the knob is dragged or changed.
+- `Chrome::Frame` (a faceplate frame) or `Chrome::Rules` (a full-width hairline under the header, no frame), through `chrome_with`.
+- `Spread::Cells` (eight or more tabs) or `Spread::Edges` (a few tabs, flush with the margins).
+
+## Window scale and the resize grip
+
+`window::resize_grip(ui, window_size, design_size, default_scale)` draws the corner grip and returns the size to request: pass it to `EguiState::set_requested_size`. It also returns the scale settled on at the end of a drag, to save for new instances. Call `window::apply_zoom(ctx, window_size, design_size)` each frame so the design fills the window.
 
 ## Widgets
 
@@ -131,13 +158,13 @@ Take line and fog colours from the `Skin` passed to `shape` (`Skin::linear` give
 | Alt-click | reset to `default` (else `stored`) |
 | double-click | type a value: Enter sets (out of range clamps; unreadable turns `danger`), Escape cancels |
 
-## Snapshots without a window
+## Snapshots and measurements without a window
 
 ```sh
 cargo run --release --example snapshot -- docs
 ```
 
-This renders the HOME page in every preset to PNG through a small software rasterizer of egui's own output. Use it to check a new skin, or in CI.
+This renders the HOME page in every preset, plus Digicore's PLAY and BANK pages, to PNG through a small software rasterizer of egui's own output. Use it to check a new skin, or in CI. `cargo run --example measure` prints where text and controls land, to the quarter pixel.
 
 ## Fonts and licences
 

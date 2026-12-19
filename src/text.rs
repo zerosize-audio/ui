@@ -154,9 +154,24 @@ impl Type {
     }
 }
 
-/// Upper-case caps sit high in their line box; this drop (fraction of the size) centres
-/// them optically on a `CENTER` anchor. Measured on Geist at 0.058 (Bluebox `CAP_DROP`).
-pub const CAP_DROP: f32 = 0.058;
+/// Cap height of Geist and Geist Mono as a fraction of the size (OS/2 `sCapHeight` 710 / 1000).
+/// egui centres the caps of a `CENTER`-anchored line on the anchor exactly (measured by
+/// `examples/measure.rs`), so no optical drop is needed; this is for baselines.
+pub const CAP_HEIGHT: f32 = 0.71;
+
+/// Where text of any size sits when it shares a row: the common baseline is the row's
+/// centre plus half the cap height of a [`Type::READOUT`] value. Readouts, status lines,
+/// segments and captions laid out in one centred row all land on it.
+#[must_use]
+pub fn row_baseline(row_center_y: f32) -> f32 {
+    row_center_y + Type::READOUT.size * CAP_HEIGHT / 2.0
+}
+
+/// The `CENTER` anchor y that puts the baseline of `style` text at `baseline`.
+#[must_use]
+pub fn center_for_baseline(baseline: f32, style: Type) -> f32 {
+    baseline - style.size * CAP_HEIGHT / 2.0
+}
 
 fn glyph_widths(painter: &Painter, font: &FontId, text: &str) -> Vec<f32> {
     painter.fonts(|f| text.chars().map(|c| f.glyph_width(font, c)).collect())
@@ -175,7 +190,7 @@ pub fn tracked_width(painter: &Painter, style: Type, text: &str) -> f32 {
 
 /// Draw `text` in `style` anchored at `pos`, one glyph at a time so letter spacing is exact
 /// and the text stays centred (egui's own `extra_letter_spacing` also pads the last glyph).
-/// Vertically centred anchors get the [`CAP_DROP`]. Returns the drawn rect.
+/// A `CENTER` anchor centres the capitals on `pos`. Returns the drawn rect.
 pub fn paint_tracked(
     painter: &Painter,
     pos: Pos2,
@@ -186,26 +201,16 @@ pub fn paint_tracked(
 ) -> Rect {
     let font = font_of(painter, style);
     if style.tracking.abs() < f32::EPSILON {
-        let pos = if align.y() == egui::Align::Center {
-            pos + vec2(0.0, style.size * CAP_DROP)
-        } else {
-            pos
-        };
         return painter.text(pos, align, text, font, color);
     }
     let widths = glyph_widths(painter, &font, text);
     let width = widths.iter().sum::<f32>() + style.tracking * widths.len().saturating_sub(1) as f32;
     let height = painter.fonts(|f| f.row_height(&font));
     let rect = align.anchor_size(pos, vec2(width, height));
-    let drop = if align.y() == egui::Align::Center {
-        style.size * CAP_DROP
-    } else {
-        0.0
-    };
     let mut x = rect.left();
     for (c, w) in text.chars().zip(widths) {
         painter.text(
-            Pos2::new(x, rect.center().y + drop),
+            Pos2::new(x, rect.center().y),
             Align2::LEFT_CENTER,
             c,
             font.clone(),

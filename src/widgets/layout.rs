@@ -17,7 +17,7 @@ pub(crate) fn plate_frame(ui: &Ui, screen: Rect) -> Rect {
     let plate = crate::backdrop::plate_rect(screen);
     ui.painter().rect_stroke(
         plate,
-        CornerRadius::same(metrics::RADIUS_SM),
+        CornerRadius::same(metrics::RADIUS_LG),
         Stroke::new(1.0_f32, skin.line()),
         StrokeKind::Inside,
     );
@@ -181,13 +181,14 @@ impl<'a> Field<'a> {
 impl Widget for Field<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let skin = Skin::current(ui.ctx());
-        let (rect, resp) = ui.allocate_exact_size(vec2(self.width, 42.0), Sense::hover());
+        let (rect, resp) =
+            ui.allocate_exact_size(vec2(self.width, metrics::FIELD_H), Sense::hover());
         let p = ui.painter();
-        p.rect_filled(rect, CornerRadius::same(metrics::RADIUS_SM), skin.field());
+        p.rect_filled(rect, CornerRadius::same(metrics::RADIUS_MD), skin.field());
         let hovered = resp.hovered();
         p.rect_stroke(
             rect,
-            CornerRadius::same(metrics::RADIUS_SM),
+            CornerRadius::same(metrics::RADIUS_MD),
             Stroke::new(
                 1.0_f32,
                 if hovered {

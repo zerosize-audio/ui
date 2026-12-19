@@ -86,6 +86,49 @@ struct Frame {
 /// time step, page and pointer, paint them in order (first is deepest), request repaints
 /// while any moves, then draw the faceplate frame. Returns the faceplate rect.
 pub fn faceplate_with(ui: &Ui, page: usize, layers: &mut [&mut dyn Backdrop]) -> Rect {
+    chrome_with(ui, Chrome::Frame, page, layers)
+}
+
+/// How the page is framed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Chrome {
+    /// A 1 px `line` faceplate frame, 10 px in from the window, under the header (VXT,
+    /// Bluebox, K5000RS).
+    #[default]
+    Frame,
+    /// No frame: one full-width hairline under the header; the tab bar brings its own
+    /// (Digicore, compact editors).
+    Rules,
+}
+
+impl Chrome {
+    /// The rect the page's chrome encloses: the faceplate for [`Chrome::Frame`], everything
+    /// under the header for [`Chrome::Rules`].
+    #[must_use]
+    pub fn plate(self, screen: Rect) -> Rect {
+        match self {
+            Self::Frame => metrics::plate_rect(screen),
+            Self::Rules => Rect::from_min_max(
+                egui::pos2(screen.left(), screen.top() + metrics::HEADER_H),
+                screen.max,
+            ),
+        }
+    }
+
+    /// Where the [`TabBar`](crate::TabBar) goes: [`metrics::TABBAR_FROM_BOTTOM`] above the
+    /// window's bottom edge, across the plate.
+    #[must_use]
+    pub fn tabbar(self, screen: Rect) -> Rect {
+        let plate = self.plate(screen);
+        Rect::from_min_max(
+            egui::pos2(plate.left(), screen.bottom() - metrics::TABBAR_FROM_BOTTOM),
+            plate.right_bottom(),
+        )
+    }
+}
+
+/// [`faceplate_with`] with a choice of [`Chrome`]. Returns [`Chrome::plate`].
+pub fn chrome_with(ui: &Ui, chrome: Chrome, page: usize, layers: &mut [&mut dyn Backdrop]) -> Rect {
     let skin = Skin::current(ui.ctx());
     let screen = ui.max_rect();
     let painter = ui.painter();
@@ -125,7 +168,14 @@ pub fn faceplate_with(ui: &Ui, page: usize, layers: &mut [&mut dyn Backdrop]) ->
     if let Some(after) = soonest {
         ui.ctx().request_repaint_after(after);
     }
-    crate::widgets::plate_frame(ui, screen)
+    match chrome {
+        Chrome::Frame => crate::widgets::plate_frame(ui, screen),
+        Chrome::Rules => {
+            let y = screen.top() + metrics::HEADER_H - 0.5;
+            painter.hline(screen.x_range(), y, egui::Stroke::new(1.0_f32, skin.line()));
+            chrome.plate(screen)
+        }
+    }
 }
 
 /// Display scanlines (Bluebox): a 1 px line every third physical pixel at any zoom, drawn as
@@ -181,17 +231,8 @@ impl Backdrop for Scanlines {
     }
 }
 
-/// The faceplate rect for a screen rect, as [`faceplate_with`] lays it out.
+/// The faceplate rect for a screen rect (same as [`metrics::plate_rect`]).
 #[must_use]
 pub fn plate_rect(screen: Rect) -> Rect {
-    Rect::from_min_max(
-        Pos2::new(
-            screen.left() + metrics::PLATE_INSET,
-            screen.top() + metrics::HEADER_H,
-        ),
-        Pos2::new(
-            screen.right() - metrics::PLATE_INSET,
-            screen.bottom() - metrics::PLATE_INSET,
-        ),
-    )
+    metrics::plate_rect(screen)
 }
