@@ -2,25 +2,19 @@ use egui::{
     Align2, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Widget, vec2,
 };
 
-use crate::{Skin, Type, metrics, text::paint_tracked, text::tracked_width};
+use crate::{Skin, Type, faceplate_with, metrics, text::paint_tracked, text::tracked_width};
 
 /// Fill the whole editor with ground and draw the faceplate frame (1 px `line`, 10 px in from
-/// the window, starting under the header). Returns the faceplate rect. Call first each frame,
-/// before any ambient background.
+/// the window, starting under the header). Returns the faceplate rect. Call first each frame.
+/// With a 3D or other background, use [`faceplate_with`](crate::faceplate_with) instead.
 pub fn faceplate(ui: &Ui) -> Rect {
+    faceplate_with(ui, 0, &mut [])
+}
+
+/// Draw only the faceplate frame for `screen`; returns the faceplate rect.
+pub(crate) fn plate_frame(ui: &Ui, screen: Rect) -> Rect {
     let skin = Skin::current(ui.ctx());
-    let screen = ui.max_rect();
-    ui.painter().rect_filled(screen, 0.0, skin.ground);
-    let plate = Rect::from_min_max(
-        Pos2::new(
-            screen.left() + metrics::PLATE_INSET,
-            screen.top() + metrics::HEADER_H,
-        ),
-        Pos2::new(
-            screen.right() - metrics::PLATE_INSET,
-            screen.bottom() - metrics::PLATE_INSET,
-        ),
-    );
+    let plate = crate::backdrop::plate_rect(screen);
     ui.painter().rect_stroke(
         plate,
         CornerRadius::same(metrics::RADIUS_SM),

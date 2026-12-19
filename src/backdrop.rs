@@ -1,0 +1,197 @@
+//! The slot behind the page: 3D hardware wireframes, scanlines, anything drawn under the
+//! controls.
+//!
+//! Each plugin keeps its own renderer (VXT, Bluebox and K5000RS each draw their machine from a
+//! GLB model through an egui paint callback) and plugs it in by implementing [`Backdrop`].
+//! [`faceplate_with`] then fills the ground, steps and paints every layer in order, keeps the
+//! frame rate up while they move, and draws the faceplate frame on top.
+
+use std::time::Duration;
+
+use egui::{Color32, Pos2, Rect, Shape, TextureHandle, Ui};
+
+use crate::{Skin, metrics};
+
+/// Something drawn behind the page.
+///
+/// # Examples
+///
+/// Adapting an existing GL renderer (the plugins' `Bg3d`):
+///
+/// ```ignore
+/// impl zerosize_ui::Backdrop for Bg3d {
+///     fn step(&mut self, dt: f32) {
+///         Bg3d::step(self, dt);
+///     }
+///     fn set_page(&mut self, page: usize) {
+///         self.set_view(BgView::from_page(page));
+///     }
+///     fn set_pointer(&mut self, x: f32, y: f32) {
+///         Bg3d::set_pointer(self, x, y);
+///     }
+///     fn repaint_after(&self) -> Option<std::time::Duration> {
+///         self.needs_repaint().then(|| std::time::Duration::from_millis(33))
+///     }
+///     fn shape(&mut self, rect: egui::Rect, _skin: &zerosize_ui::Skin) -> Option<egui::Shape> {
+///         if self.is_visible() {
+///             Some(egui::Shape::Callback(self.paint_callback(rect)))
+///         } else if self.has_gl_resources() {
+///             Some(egui::Shape::Callback(self.release_callback(rect)))
+///         } else {
+///             None
+///         }
+///     }
+/// }
+/// ```
+pub trait Backdrop {
+    /// Called every frame first, with the editor's context: create textures or GL resources
+    /// lazily, follow `ctx.pixels_per_point()` (host window scaling, MSAA buffer sizes).
+    fn prepare(&mut self, ctx: &egui::Context) {
+        let _ = ctx;
+    }
+
+    /// Advance animation by `dt` seconds. Called once per frame, before [`shape`](Self::shape).
+    fn step(&mut self, dt: f32) {
+        let _ = dt;
+    }
+
+    /// The page shown now changed (index into the tab bar). Move the camera, change the focus.
+    fn set_page(&mut self, page: usize) {
+        let _ = page;
+    }
+
+    /// Pointer position over the editor, -1..=1 on both axes (0 = centre), for parallax.
+    fn set_pointer(&mut self, x: f32, y: f32) {
+        let _ = (x, y);
+    }
+
+    /// While moving, how soon the next frame is wanted (~33 ms for ambient motion).
+    fn repaint_after(&self) -> Option<Duration> {
+        None
+    }
+
+    /// What to draw over `rect` (the whole editor). Take colours from `skin` (lines from
+    /// [`Skin::line`] / [`Skin::line_hi`] at low opacity, the accent sparingly; shaders use
+    /// [`Skin::linear`]) so the backdrop follows the plugin's skin. `None` draws nothing.
+    fn shape(&mut self, rect: Rect, skin: &Skin) -> Option<Shape>;
+}
+
+/// State kept between frames by [`faceplate_with`].
+#[derive(Clone, Copy, Debug, Default)]
+struct Frame {
+    page: Option<usize>,
+}
+
+/// [`faceplate`](crate::faceplate) with backdrop layers: fill the ground, give each layer the
+/// time step, page and pointer, paint them in order (first is deepest), request repaints
+/// while any moves, then draw the faceplate frame. Returns the faceplate rect.
+pub fn faceplate_with(ui: &Ui, page: usize, layers: &mut [&mut dyn Backdrop]) -> Rect {
+    let skin = Skin::current(ui.ctx());
+    let screen = ui.max_rect();
+    let painter = ui.painter();
+    painter.rect_filled(screen, 0.0, skin.ground);
+
+    let id = egui::Id::new("zerosize-ui::backdrop");
+    let mut state: Frame = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
+    let page_changed = state.page != Some(page);
+    state.page = Some(page);
+    ui.ctx().data_mut(|d| d.insert_temp(id, state));
+
+    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    let hover = ui.input(|i| i.pointer.hover_pos()).map(|p| {
+        let c = screen.center();
+        (
+            (p.x - c.x) / (screen.width() / 2.0),
+            (p.y - c.y) / (screen.height() / 2.0),
+        )
+    });
+    let mut soonest: Option<Duration> = None;
+    for layer in layers.iter_mut() {
+        layer.prepare(ui.ctx());
+        if page_changed {
+            layer.set_page(page);
+        }
+        if let Some((x, y)) = hover {
+            layer.set_pointer(x.clamp(-1.0, 1.0), y.clamp(-1.0, 1.0));
+        }
+        layer.step(dt);
+        if let Some(shape) = layer.shape(screen, &skin) {
+            painter.add(shape);
+        }
+        if let Some(after) = layer.repaint_after() {
+            soonest = Some(soonest.map_or(after, |s| s.min(after)));
+        }
+    }
+    if let Some(after) = soonest {
+        ui.ctx().request_repaint_after(after);
+    }
+    crate::widgets::plate_frame(ui, screen)
+}
+
+/// Display scanlines (Bluebox): a 1 px line every third physical pixel at any zoom, drawn as
+/// one tiled texture quad. `strength` is the line opacity, 0..=1.
+pub struct Scanlines {
+    strength: f32,
+    texture: Option<TextureHandle>,
+    pixels_per_point: f32,
+}
+
+impl Scanlines {
+    /// Bluebox uses about 0.03 on blueprint blue.
+    #[must_use]
+    pub fn new(strength: f32) -> Self {
+        Self {
+            strength: strength.clamp(0.0, 1.0),
+            texture: None,
+            pixels_per_point: 1.0,
+        }
+    }
+}
+
+impl Default for Scanlines {
+    fn default() -> Self {
+        Self::new(0.03)
+    }
+}
+
+impl Backdrop for Scanlines {
+    fn prepare(&mut self, ctx: &egui::Context) {
+        self.pixels_per_point = ctx.pixels_per_point();
+        if self.texture.is_none() {
+            let line = Color32::from_black_alpha((self.strength * 255.0).round() as u8);
+            let image = egui::ColorImage {
+                size: [1, 3],
+                pixels: vec![line, Color32::TRANSPARENT, Color32::TRANSPARENT],
+            };
+            let opts = egui::TextureOptions {
+                magnification: egui::TextureFilter::Nearest,
+                minification: egui::TextureFilter::Nearest,
+                wrap_mode: egui::TextureWrapMode::Repeat,
+                mipmap_mode: None,
+            };
+            self.texture = Some(ctx.load_texture("zerosize-ui-scanlines", image, opts));
+        }
+    }
+
+    fn shape(&mut self, rect: Rect, _skin: &Skin) -> Option<Shape> {
+        let tex = self.texture.as_ref()?;
+        let rows = rect.height() * self.pixels_per_point / 3.0;
+        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, rows));
+        Some(Shape::image(tex.id(), rect, uv, Color32::WHITE))
+    }
+}
+
+/// The faceplate rect for a screen rect, as [`faceplate_with`] lays it out.
+#[must_use]
+pub fn plate_rect(screen: Rect) -> Rect {
+    Rect::from_min_max(
+        Pos2::new(
+            screen.left() + metrics::PLATE_INSET,
+            screen.top() + metrics::HEADER_H,
+        ),
+        Pos2::new(
+            screen.right() - metrics::PLATE_INSET,
+            screen.bottom() - metrics::PLATE_INSET,
+        ),
+    )
+}

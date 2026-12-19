@@ -13,6 +13,12 @@ pub enum Icon {
     Stop,
     /// Triangle: PLAY.
     Play,
+    /// Ring with eight spokes: SETUP.
+    Gear,
+    /// Small filled triangle pointing up: move up, increment.
+    Up,
+    /// Small filled triangle pointing down: move down, decrement, open a list.
+    Down,
 }
 
 impl Icon {
@@ -42,6 +48,29 @@ impl Icon {
                 ];
                 painter.add(Shape::convex_polygon(pts, color, Stroke::NONE));
             }
+            Self::Gear => {
+                let stroke = Stroke::new(1.3_f32, color);
+                painter.circle_stroke(c, 2.4, stroke);
+                for k in 0..8 {
+                    let d = egui::Vec2::angled(k as f32 * std::f32::consts::FRAC_PI_4);
+                    let (r0, r1) = if k % 2 == 0 { (4.9, 7.1) } else { (4.5, 6.6) };
+                    painter.line_segment([c + d * r0, c + d * r1], stroke);
+                }
+            }
+            Self::Up | Self::Down => {
+                let dir = if self == Self::Up { -1.0 } else { 1.0 };
+                let (w, h) = (Self::SIZE * 0.55, Self::SIZE * 0.4);
+                // Clockwise winding for egui's anti-aliasing.
+                let mut pts = vec![
+                    Pos2::new(c.x - w, c.y - dir * h),
+                    Pos2::new(c.x + w, c.y - dir * h),
+                    Pos2::new(c.x, c.y + dir * h),
+                ];
+                if dir < 0.0 {
+                    pts.reverse();
+                }
+                painter.add(Shape::convex_polygon(pts, color, Stroke::NONE));
+            }
         }
     }
 }
@@ -49,13 +78,16 @@ impl Icon {
 /// Rectangular outlined button: 36 px high, 3 px radius, 1 px outline, tracked mono label.
 ///
 /// [`strong`](Self::strong) raises outline and label to ink for the primary action of a
-/// group. Disable it with `ui.add_enabled(false, …)`. Never fill a button with accent.
+/// group. [`active`](Self::active) lights outline and label in accent for a mode that is
+/// waiting on the player (LEARN). Disable it with `ui.add_enabled(false, …)`. Never fill a
+/// button with accent.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct Button<'a> {
     text: &'a str,
     strong: bool,
     icon: Option<Icon>,
     width: Option<f32>,
+    active: bool,
 }
 
 impl<'a> Button<'a> {
@@ -65,6 +97,7 @@ impl<'a> Button<'a> {
             strong: false,
             icon: None,
             width: None,
+            active: false,
         }
     }
     pub fn strong(mut self, strong: bool) -> Self {
@@ -73,6 +106,11 @@ impl<'a> Button<'a> {
     }
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+    /// Light outline and label in accent: a mode waiting on the player (LEARN).
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = active;
         self
     }
     /// Fixed width; otherwise the label plus 18 px padding each side.
@@ -92,12 +130,14 @@ impl Widget for Button<'_> {
         let on = ui.is_enabled();
         let border = match (on, resp.hovered(), self.strong) {
             (false, ..) => skin.line(),
+            _ if self.active => skin.accent,
             (true, true, _) => skin.ink,
             (true, false, true) => skin.ink_3(),
             (true, false, false) => skin.line_hi(),
         };
         let color = match (on, self.strong) {
             (false, _) => skin.ink_off(),
+            _ if self.active => skin.accent,
             (true, true) => skin.ink,
             (true, false) => skin.ink_2(),
         };
@@ -217,6 +257,19 @@ pub struct Segment<'a, S: AsRef<str>> {
     selected: &'a mut usize,
     caption: Option<&'a str>,
     style: Type,
+    mark: Mark,
+    gap: f32,
+}
+
+/// How a [`Segment`] marks its chosen option.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mark {
+    /// Ink text over a 2 px accent underline (page-level choices: SCOPE, 2-POLE / 4-POLE).
+    #[default]
+    Underline,
+    /// Accent text, no underline (compact mode readouts: SYNC HOST INT, PWM DAC CLEAN,
+    /// selector positions 1–8).
+    Accent,
 }
 
 impl<'a, S: AsRef<str>> Segment<'a, S> {
@@ -226,7 +279,19 @@ impl<'a, S: AsRef<str>> Segment<'a, S> {
             selected,
             caption: None,
             style: Type::SEGMENT,
+            mark: Mark::Underline,
+            gap: metrics::SPACE_6,
         }
+    }
+    /// How the chosen option is marked.
+    pub fn mark(mut self, mark: Mark) -> Self {
+        self.mark = mark;
+        self
+    }
+    /// Gap between options (default 24).
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = gap;
+        self
     }
     pub fn caption(mut self, caption: &'a str) -> Self {
         self.caption = Some(caption);
@@ -243,17 +308,17 @@ impl<S: AsRef<str>> Widget for Segment<'_, S> {
     fn ui(self, ui: &mut Ui) -> Response {
         let skin = Skin::current(ui.ctx());
         let p = ui.painter().clone();
+        // The caption stands apart by twice the option gap (48 at the default 24).
         let cap_w = self.caption.map_or(0.0, |c| {
-            tracked_width(&p, Type::CAPTION, c) + metrics::SPACE_12
+            tracked_width(&p, Type::CAPTION, c) + (self.gap * 2.0).max(metrics::SPACE_6)
         });
         let widths: Vec<f32> = self
             .options
             .iter()
             .map(|o| tracked_width(&p, self.style, o.as_ref()))
             .collect();
-        let total = cap_w
-            + widths.iter().sum::<f32>()
-            + metrics::SPACE_6 * widths.len().saturating_sub(1) as f32;
+        let total =
+            cap_w + widths.iter().sum::<f32>() + self.gap * widths.len().saturating_sub(1) as f32;
         let h = self.style.size + 16.0;
         let (rect, mut resp) = ui.allocate_exact_size(vec2(total, h), Sense::hover());
         let y = rect.center().y - 2.0;
@@ -276,10 +341,11 @@ impl<S: AsRef<str>> Widget for Segment<'_, S> {
                 resp.mark_changed();
             }
             let on = *self.selected == i;
-            let color = if on || r.hovered() {
-                skin.ink
-            } else {
-                skin.ink_3()
+            let color = match (on, self.mark) {
+                (true, Mark::Accent) => skin.accent,
+                (true, Mark::Underline) => skin.ink,
+                (false, _) if r.hovered() => skin.ink,
+                (false, _) => skin.ink_3(),
             };
             paint_tracked(
                 &p,
@@ -289,12 +355,12 @@ impl<S: AsRef<str>> Widget for Segment<'_, S> {
                 self.style,
                 color,
             );
-            if on {
+            if on && self.mark == Mark::Underline {
                 // The underline spans the glyphs, not the trailing tracking.
                 let ul = Rect::from_min_size(Pos2::new(x, rect.bottom() - 2.0), vec2(*w, 2.0));
                 p.rect_filled(ul, 0.0, skin.accent);
             }
-            x += w + metrics::SPACE_6;
+            x += w + self.gap;
         }
         resp
     }

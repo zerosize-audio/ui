@@ -78,8 +78,48 @@ Editors are a fixed 1280 × 960 logical canvas (`metrics::CANVAS_W` and `metrics
 | `Node`, `signal_chain` | signal-flow blocks and the wired row of them |
 | `DotGraph`, `Envelope` | dotted-grid plots and ADSR drawings |
 | `Field`, `Label`, `body`, `rule`, `faceplate` | fields, tracked text, prose, dividers, the frame |
+| `Segment` + `Mark::Accent` | compact accent-text choices: SYNC HOST INT, selector positions 1–8 |
+| `Switch` | boxed choice row for settings (HOST \| INTERNAL) |
+| `NumberField` | boxed integer (notes, CC numbers): same gestures as a knob, accent while learning |
+| `Pad`, `led`, `led_rgb` | momentary pads with an LED; glowing LEDs |
+| `LevelMeter`, `meter_ballistics` | output meter with peak hold and a 0 dBFS tick |
+| `Waveform`, `Peaks` | sample as bars, slice numbers, playing slice, crop handles |
+| `SliceRow` | slice or step nodes on a hairline, current in accent |
+| `table_header`, `TableRow` | sample lists: selection, playing mark, reorder arrows |
+| `nav_switch` | page name + setup gear in one box |
+| `Bar`, `spinner`, `Link`, `note` | capacity bars, busy arc, accent links, small mono hints |
 
 Lower level: `paint_tracked` / `tracked_width` for letter-spaced text in any `Type` of the scale, and the `entry` module for typed values on your own controls.
+
+## The 3D background slot
+
+Each plugin draws its machine behind the page: a wireframe from a GLB model through an egui paint callback (VXT, Bluebox, K5000RS). The renderer stays in the plugin. It plugs in by implementing `Backdrop`, and the kit runs it:
+
+```rust
+impl zerosize_ui::Backdrop for Bg3d {
+    fn prepare(&mut self, ctx: &egui::Context) { self.set_backing_scale(ctx.pixels_per_point()); }
+    fn step(&mut self, dt: f32) { Bg3d::step(self, dt); }
+    fn set_page(&mut self, page: usize) { self.set_view(BgView::from_page(page)); }
+    fn set_pointer(&mut self, x: f32, y: f32) { Bg3d::set_pointer(self, x, y); }
+    fn repaint_after(&self) -> Option<Duration> { self.needs_repaint().then(|| Duration::from_millis(33)) }
+    fn shape(&mut self, rect: egui::Rect, skin: &Skin) -> Option<egui::Shape> {
+        if self.is_visible() { Some(egui::Shape::Callback(self.paint_callback(rect))) }
+        else if self.has_gl_resources() { Some(egui::Shape::Callback(self.release_callback(rect))) }
+        else { None }
+    }
+}
+
+// Every frame, instead of `faceplate(ui)`:
+let plate = zerosize_ui::faceplate_with(ui, page, &mut [&mut self.bg3d, &mut self.scanlines]);
+```
+
+`faceplate_with` fills the ground and calls each layer, deepest first: `prepare`, then `set_page` (only when the page changes) and `set_pointer` (−1..=1, for parallax), then `step`, then `shape`. It keeps the frame rate up while any layer reports motion, then draws the faceplate frame on top.
+
+Take line and fog colours from the `Skin` passed to `shape` (`Skin::linear` gives shader-ready RGB), so the machine follows the plugin's skin.
+
+`Scanlines` is the ready-made Bluebox layer. `examples/snapshot.rs` has `WireBox`, a backdrop drawn with plain egui lines, to show the slot without GL.
+
+![Digicore PLAY page in the kit, with the WireBox backdrop](docs/play-studio.png)
 
 ## Gestures (every continuous control)
 

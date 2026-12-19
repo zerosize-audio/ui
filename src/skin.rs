@@ -133,6 +133,26 @@ impl Skin {
     pub fn press(&self) -> Color32 {
         self.mix(mix::PRESS)
     }
+    /// Sunken areas that hold drawings (waveform, sequencer grid): the ground pushed 3 %
+    /// away from ink, so it reads deeper than the faceplate on dark and light skins.
+    #[must_use]
+    pub fn well(&self) -> Color32 {
+        let m = |g: u8, i: u8| {
+            (f32::from(g) - (f32::from(i) - f32::from(g)) * 0.03)
+                .clamp(0.0, 255.0)
+                .round() as u8
+        };
+        let (g, i) = (self.ground, self.ink);
+        Color32::from_rgb(m(g.r(), i.r()), m(g.g(), i.g()), m(g.b(), i.b()))
+    }
+
+    /// `c` as linear-light RGB in 0..=1, for shaders (a backdrop's line and fog colours).
+    #[must_use]
+    pub fn linear(c: Color32) -> [f32; 3] {
+        let l = egui::Rgba::from(c);
+        [l.r(), l.g(), l.b()]
+    }
+
     /// Recessed wells.
     #[must_use]
     pub fn field(&self) -> Color32 {

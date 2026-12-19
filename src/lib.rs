@@ -20,12 +20,14 @@
 //! Gestures are the same on every continuous control: drag ↕ (Shift fine), wheel ±1,
 //! Alt-click reset, double-click to type.
 
+mod backdrop;
 pub mod entry;
 pub mod metrics;
 mod skin;
 pub mod text;
 mod widgets;
 
+pub use backdrop::{Backdrop, Scanlines, faceplate_with, plate_rect};
 pub use skin::{Skin, mix};
 pub use text::{Type, install_fonts, paint_tracked, tracked_width};
 pub use widgets::*;
