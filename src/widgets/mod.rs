@@ -2,6 +2,7 @@ mod controls;
 mod data;
 mod flow;
 mod graph;
+mod grid;
 mod hardware;
 mod knob;
 mod layout;
@@ -18,6 +19,7 @@ pub use data::{
 };
 pub use flow::{ChainHit, Node, NodeLayout, NodeState, SignalChain, signal_chain};
 pub use graph::{DotGraph, Envelope, NodeDrag, NodeGraph};
+pub use grid::{Cell, GridEvent, GridResponse, StepGrid};
 pub use hardware::{
     Bar, LevelMeter, METER_FALL_DB_S, METER_FLOOR_DB, METER_TOP_DB, Pad, PadState, Peaks, SliceRow,
     StepBar, Waveform, caption_width, led, led_rgb, meter_ballistics, spinner,

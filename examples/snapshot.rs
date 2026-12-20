@@ -9,10 +9,10 @@ mod support;
 
 use egui::{Color32, Pos2, Rect, UiBuilder, vec2};
 use zerosize_ui::{
-    AmountSlider, Backdrop, Bar, Button, Capsule, Envelope, Field, Header, Icon, Key, Knob,
+    AmountSlider, Backdrop, Bar, Button, Capsule, Cell, Envelope, Field, Header, Icon, Key, Knob,
     KnobSize, KnobStyle, Label, LevelMeter, Mark, Node, NodeGraph, NodeLayout, NodeState, Numeral,
     Pad, PadState, Peaks, Popover, Readout, Scanlines, Segment, SignalChain, Skin, SliceRow,
-    Slider, StepBar, Stepper, Switch, TabBar, TableRow, Waveform, metrics, nav_switch,
+    Slider, StepBar, StepGrid, Stepper, Switch, TabBar, TableRow, Waveform, metrics, nav_switch,
     patch_stepper, signal_chain,
 };
 
@@ -903,6 +903,27 @@ fn synth(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
                     );
                 });
             }
+        },
+    );
+    at(
+        ui,
+        Rect::from_min_size(Pos2::new(640.0, content.top() + 340.0), vec2(560.0, 76.0)),
+        |ui| {
+            // Rows: fills, ties, a bar row, all past 16 dimmed.
+            let cells = |r: usize, c: usize| match r {
+                0 if c.is_multiple_of(4) => Cell::Fill(0.9),
+                1 if c % 8 == 3 => Cell::Tie,
+                2 if c.is_multiple_of(3) => Cell::Fill(0.5),
+                3 if c.is_multiple_of(2) => Cell::Fill(0.3 + 0.02 * c as f32),
+                4 => Cell::Bar(((c * 7) % 10) as f32 / 10.0),
+                5 if c.is_multiple_of(8) => Cell::Fill(1.0),
+                _ => Cell::Empty,
+            };
+            let rect = ui.max_rect();
+            let _ = StepGrid::new(6, 32, &cells)
+                .end(Some(16))
+                .id_salt("arp")
+                .show_at(ui, rect);
         },
     );
     at(

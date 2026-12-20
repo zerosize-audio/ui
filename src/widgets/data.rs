@@ -112,6 +112,7 @@ pub struct NumberField<'a> {
     highlight: bool,
     size: Vec2,
     id_salt: egui::Id,
+    parse: Option<entry::Reader<'a>>,
 }
 
 impl<'a> NumberField<'a> {
@@ -130,6 +131,7 @@ impl<'a> NumberField<'a> {
             highlight: false,
             size: vec2(80.0, metrics::ROW_H),
             id_salt: egui::Id::new(id_salt),
+            parse: None,
         }
     }
     pub fn default(mut self, v: i32) -> Self {
@@ -143,6 +145,13 @@ impl<'a> NumberField<'a> {
     }
     pub fn highlight(mut self, on: bool) -> Self {
         self.highlight = on;
+        self
+    }
+    /// Read typed text with `parse` instead of as a number, so typing reads as the plugin's
+    /// parameters read everywhere else (a note name, `C4`). `None` from it keeps the field open,
+    /// in danger. The value it returns is clamped to the range.
+    pub fn parse(mut self, parse: entry::Reader<'a>) -> Self {
+        self.parse = Some(parse);
         self
     }
     pub fn size(mut self, w: f32, h: f32) -> Self {
@@ -200,7 +209,11 @@ impl Widget for NumberField<'_> {
                 }
             }
         }
-        let read = |t: &str| entry::read(t, lo, hi, fmt);
+        let parse = self.parse;
+        let read = |t: &str| match parse {
+            Some(parse) => parse(t).map(|v| v.clamp(lo, hi)),
+            None => entry::read(t, lo, hi, fmt),
+        };
         if let Some(v) = entry::show(ui, key, rect, &read) {
             *self.value = v;
         }

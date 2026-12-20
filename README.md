@@ -118,7 +118,7 @@ Both keep the scale within 0.6–2.5× of the design. A plugin with its own rang
 | `Field`, `Label`, `body`, `rule`, `faceplate` | fields (`hint` in `ink_3` while empty, `char_limit`, `height`, `font`), tracked text, prose, dividers, the frame |
 | `Segment` + `Mark::Accent` | compact accent-text choices: SYNC HOST INT, selector positions 1–8 |
 | `Switch` | boxed choice row for settings (HOST \| INTERNAL) |
-| `NumberField` | boxed integer (notes, CC numbers): same gestures as a knob, accent while learning |
+| `NumberField` | boxed integer (notes, CC numbers): same gestures as a knob, accent while learning; `parse` reads typed text with the plugin's own reader (a note name) |
 | `Pad`, `led`, `led_rgb` | momentary pads with an LED; glowing LEDs |
 | `LevelMeter`, `meter_ballistics` | output meter with peak hold and a 0 dBFS tick; `scale`, `peak`, `hot`, `thickness` and `ticks` for an analyzer's meter |
 | `Waveform`, `Peaks` | sample as bars, slice numbers, playing slice, crop handles |
@@ -131,6 +131,7 @@ Both keep the scale within 0.6–2.5× of the design. A plugin with its own rang
 | `PopupList` | the values of a choice in columns under the value that opened it: current in accent on a lifted cell, click picks, Escape or a click outside closes |
 | `Slider` | bipolar amount on a 2 px track, accent from the origin to the value, value cell on the right (modulation amounts) |
 | `StepBar` | a sequencer step: a box filled to the value, value above, number below; words for values past the range (RST), a dimmed rest (OFF) that right-click toggles |
+| `StepGrid` | rows × columns of `Cell`s (`Fill`, `Bar`, `Tie`, `Empty`) for step sequencers and patterns; drag paints, Alt-click resets, wheel steps, double-click types a cell (`text`, `parse`); `beat` rules, `end` dims the columns past it; `show_at` places it at a fixed rect |
 | `NodeGraph` | dotted-grid plot with draggable breakpoints (envelope editing) |
 | `Knob::origin` | bipolar arc from a centre value (pan, ±dB trim) |
 | `paint_ring`, `paint_empty_ring` | the knob's ring for controls with their own gestures; an empty slot |

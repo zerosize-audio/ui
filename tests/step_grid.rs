@@ -1,0 +1,415 @@
+//! Drives real egui frames over a `StepGrid` and a `NumberField` with pointer and key events.
+
+use egui::{Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
+use zerosize_ui::{Cell, GridEvent, NumberField, Skin, StepGrid};
+
+struct Screen {
+    ctx: Context,
+    time: f64,
+}
+
+impl Screen {
+    fn new() -> Self {
+        let ctx = Context::default();
+        zerosize_ui::install(&ctx, Skin::STUDIO);
+        Self { ctx, time: 0.0 }
+    }
+
+    fn frame(
+        &mut self,
+        events: Vec<Event>,
+        modifiers: Modifiers,
+        mut draw: impl FnMut(&mut egui::Ui),
+    ) {
+        let raw = RawInput {
+            time: Some(self.time),
+            modifiers,
+            events,
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(640.0, 480.0))),
+            ..RawInput::default()
+        };
+        self.time += 0.05;
+        let _ = self.ctx.run(raw, |ctx| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| draw(ui));
+        });
+    }
+
+    fn idle(&mut self, draw: impl FnMut(&mut egui::Ui)) {
+        self.frame(vec![], Modifiers::NONE, draw);
+    }
+}
+
+fn press(pos: Pos2, pressed: bool, modifiers: Modifiers) -> Event {
+    Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers,
+    }
+}
+
+fn key(key: Key) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+/// Cell (row, col) of the 4 × 8 test grid at (0,0)–(320,160) is 40 × 40; its centre:
+fn centre(r: usize, c: usize) -> Pos2 {
+    Pos2::new(40.0 * c as f32 + 20.0, 40.0 * r as f32 + 20.0)
+}
+
+fn area() -> Rect {
+    Rect::from_min_size(Pos2::ZERO, vec2(320.0, 160.0))
+}
+
+/// One frame of the test grid: its events are appended to `out`, its hovered cell stored in
+/// `hovered`.
+fn grid(ui: &mut egui::Ui, out: &mut Vec<GridEvent>, hovered: &mut Option<(usize, usize)>) {
+    let cell = |r: usize, c: usize| {
+        if (r, c) == (0, 0) {
+            Cell::Fill(0.5)
+        } else {
+            Cell::Empty
+        }
+    };
+    let text = |r: usize, c: usize| {
+        if (r, c) == (1, 1) {
+            "128".to_owned()
+        } else {
+            String::new()
+        }
+    };
+    let parse = |_: usize, t: &str| t.parse().ok();
+    let res = StepGrid::new(4, 8, &cell)
+        .text(&text)
+        .parse(&parse)
+        .show_at(ui, area());
+    out.extend(res.events);
+    *hovered = res.hovered;
+}
+
+/// Runs `events` through one grid frame, with the modifiers they carry.
+fn run(
+    s: &mut Screen,
+    events: Vec<Event>,
+    modifiers: Modifiers,
+    out: &mut Vec<GridEvent>,
+    hovered: &mut Option<(usize, usize)>,
+) {
+    s.frame(events, modifiers, |ui| grid(ui, out, hovered));
+}
+
+#[test]
+fn press_reports_the_cell() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    let p = centre(1, 2);
+    run(
+        &mut s,
+        vec![Event::PointerMoved(p)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(
+        &mut s,
+        vec![press(p, true, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(
+        &mut s,
+        vec![press(p, false, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    assert_eq!(out, vec![GridEvent::Press { row: 1, col: 2 }]);
+}
+
+#[test]
+fn paint_fills_every_cell_a_fast_drag_crosses() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    let a = centre(0, 0);
+    run(
+        &mut s,
+        vec![Event::PointerMoved(a)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(
+        &mut s,
+        vec![press(a, true, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    // One move, four cells away.
+    let b = centre(0, 4);
+    run(
+        &mut s,
+        vec![Event::PointerMoved(b)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(
+        &mut s,
+        vec![press(b, false, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    assert_eq!(
+        out,
+        vec![
+            GridEvent::Press { row: 0, col: 0 },
+            GridEvent::Paint { row: 0, col: 1 },
+            GridEvent::Paint { row: 0, col: 2 },
+            GridEvent::Paint { row: 0, col: 3 },
+            GridEvent::Paint { row: 0, col: 4 },
+        ]
+    );
+}
+
+#[test]
+fn paint_reports_each_cell_once() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    let a = centre(0, 0);
+    run(
+        &mut s,
+        vec![Event::PointerMoved(a)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(
+        &mut s,
+        vec![press(a, true, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    for target in [centre(0, 2), centre(0, 1), centre(0, 2)] {
+        run(
+            &mut s,
+            vec![Event::PointerMoved(target)],
+            Modifiers::NONE,
+            &mut out,
+            &mut hov,
+        );
+    }
+    run(
+        &mut s,
+        vec![press(centre(0, 2), false, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    let first = out
+        .iter()
+        .position(|e| *e == GridEvent::Paint { row: 0, col: 2 })
+        .expect("the drag reached cell (0,2)");
+    assert!(
+        out[first + 1..]
+            .iter()
+            .all(|e| !matches!(e, GridEvent::Paint { .. })),
+        "repeats after the first paint: {out:?}"
+    );
+}
+
+#[test]
+fn alt_click_resets_and_does_not_press() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    let p = centre(2, 3);
+    let alt = Modifiers::ALT;
+    run(
+        &mut s,
+        vec![Event::PointerMoved(p)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(&mut s, vec![press(p, true, alt)], alt, &mut out, &mut hov);
+    run(&mut s, vec![press(p, false, alt)], alt, &mut out, &mut hov);
+    assert_eq!(out, vec![GridEvent::Reset { row: 2, col: 3 }]);
+}
+
+#[test]
+fn wheel_steps_once_per_notch() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    let p = centre(3, 7);
+    run(
+        &mut s,
+        vec![Event::PointerMoved(p)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    for y in [1.0, -1.0] {
+        run(
+            &mut s,
+            vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: vec2(0.0, y),
+                modifiers: Modifiers::NONE,
+            }],
+            Modifiers::NONE,
+            &mut out,
+            &mut hov,
+        );
+    }
+    assert_eq!(
+        out,
+        vec![
+            GridEvent::Scroll {
+                row: 3,
+                col: 7,
+                delta: 1
+            },
+            GridEvent::Scroll {
+                row: 3,
+                col: 7,
+                delta: -1
+            },
+        ]
+    );
+}
+
+#[test]
+fn double_click_opens_the_field_and_types() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    let p = centre(1, 1);
+    run(
+        &mut s,
+        vec![Event::PointerMoved(p)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    // Two presses, 0.1 s apart.
+    for _ in 0..2 {
+        run(
+            &mut s,
+            vec![press(p, true, Modifiers::NONE)],
+            Modifiers::NONE,
+            &mut out,
+            &mut hov,
+        );
+        run(
+            &mut s,
+            vec![press(p, false, Modifiers::NONE)],
+            Modifiers::NONE,
+            &mut out,
+            &mut hov,
+        );
+    }
+    assert_eq!(
+        out.iter()
+            .filter(|e| **e == GridEvent::Press { row: 1, col: 1 })
+            .count(),
+        2,
+        "both presses of the double-click: {out:?}"
+    );
+    assert_eq!(
+        zerosize_ui::entry::open_text(&s.ctx).as_deref(),
+        Some("128"),
+        "the field opens with the cell's text"
+    );
+    s.idle(|ui| grid(ui, &mut out, &mut hov));
+    run(
+        &mut s,
+        vec![Event::Text("64".into())],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(
+        &mut s,
+        vec![key(Key::Enter)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    assert!(
+        out.contains(&GridEvent::Typed {
+            row: 1,
+            col: 1,
+            value: 64
+        }),
+        "typed: {out:?}"
+    );
+}
+
+#[test]
+fn hovered_follows_the_pointer() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    // Hover is tested against the last frame's layout, so each move is followed by a frame.
+    run(
+        &mut s,
+        vec![Event::PointerMoved(centre(2, 5))],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(&mut s, vec![], Modifiers::NONE, &mut out, &mut hov);
+    assert_eq!(hov, Some((2, 5)));
+    run(
+        &mut s,
+        vec![Event::PointerMoved(Pos2::new(400.0, 400.0))],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(&mut s, vec![], Modifiers::NONE, &mut out, &mut hov);
+    assert_eq!(hov, None);
+}
+
+#[test]
+fn number_field_reads_typed_text_with_parse() {
+    let mut s = Screen::new();
+    let mut note = 36;
+    let parse = |t: &str| (t == "C4").then_some(60);
+    let mut draw = |ui: &mut egui::Ui| {
+        ui.add(
+            NumberField::new(&mut note, 0..=127, "note")
+                .parse(&parse)
+                .size(130.0, 30.0),
+        );
+    };
+    s.idle(&mut draw);
+    let p = Pos2::new(65.0, 15.0);
+    s.frame(vec![Event::PointerMoved(p)], Modifiers::NONE, &mut draw);
+    for _ in 0..2 {
+        s.frame(
+            vec![press(p, true, Modifiers::NONE)],
+            Modifiers::NONE,
+            &mut draw,
+        );
+        s.frame(
+            vec![press(p, false, Modifiers::NONE)],
+            Modifiers::NONE,
+            &mut draw,
+        );
+    }
+    s.idle(&mut draw);
+    s.frame(vec![Event::Text("C4".into())], Modifiers::NONE, &mut draw);
+    s.frame(vec![key(Key::Enter)], Modifiers::NONE, &mut draw);
+    s.idle(&mut draw);
+    assert_eq!(note, 60);
+}
