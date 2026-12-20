@@ -129,12 +129,34 @@ impl Widget for DotGraph<'_> {
     }
 }
 
-/// An ADSR envelope as a line drawing with handle dots at the attack peak and sustain
-/// corners; no grid, no fill. Values 0..=127. Pair with four small knobs in a 2 × 2 grid.
+/// An ADSR envelope as a line drawing with handle dots at its inner corners (the attack
+/// peak, the decay end and the hold end); no grid, no fill. Pair with four small knobs in a
+/// 2 × 2 grid.
+///
+/// By default times and the sustain level are 0..=127 and each stage gets a fixed share of
+/// the width. [`delay`](Self::delay) adds a delay stage before the attack,
+/// [`proportional`](Self::proportional) gives each stage width in proportion to its time,
+/// [`sustain_max`](Self::sustain_max) sets the sustain scale, and [`baseline`](Self::baseline)
+/// draws the zero line.
+///
+/// # Examples
+///
+/// ```
+/// let env = zerosize_ui::Envelope::new(20, 30, 50, 40).delay(10).proportional(60).sustain_max(100);
+/// let pts = env.breakpoints();
+/// assert_eq!(pts.len(), 6);
+/// // The delay ends at rest after 10 of the 160 time units, the attack peaks 20 later.
+/// assert!((pts[1][0] - 10.0 / 160.0).abs() < 1e-6 && pts[1][1] == 0.0);
+/// assert!((pts[2][0] - 30.0 / 160.0).abs() < 1e-6 && pts[2][1] == 1.0);
+/// ```
 #[must_use = "add it with `ui.add(...)`"]
 pub struct Envelope {
     adsr: [i32; 4],
     size: egui::Vec2,
+    delay: Option<i32>,
+    hold: Option<i32>,
+    sustain_max: i32,
+    baseline: bool,
 }
 
 impl Envelope {
@@ -142,30 +164,82 @@ impl Envelope {
         Self {
             adsr: [attack, decay, sustain, release],
             size: vec2(480.0, 180.0),
+            delay: None,
+            hold: None,
+            sustain_max: 127,
+            baseline: false,
         }
     }
     pub fn size(mut self, w: f32, h: f32) -> Self {
         self.size = vec2(w, h);
         self
     }
+    /// A delay stage before the attack (a DADSR envelope), in the attack's time units.
+    pub fn delay(mut self, delay: i32) -> Self {
+        self.delay = Some(delay);
+        self
+    }
+    /// Give each stage width in proportion to its time, with the sustain held for `hold`
+    /// time units, the whole envelope filling the width. Without it each stage at its
+    /// longest (127) takes a fixed share and short envelopes leave room on the right.
+    pub fn proportional(mut self, hold: i32) -> Self {
+        self.hold = Some(hold.max(0));
+        self
+    }
+    /// The sustain value drawn at full height (default 127).
+    pub fn sustain_max(mut self, max: i32) -> Self {
+        self.sustain_max = max.max(1);
+        self
+    }
+    /// Draw the zero line (a `line_hi` hairline along the bottom).
+    pub fn baseline(mut self, on: bool) -> Self {
+        self.baseline = on;
+        self
+    }
 
-    /// The five breakpoints in 0..=1 (x right, y up): start, peak, decay end, hold end, end.
+    /// The five breakpoints from the attack's start in 0..=1 (x right, y up): attack start,
+    /// peak, decay end, hold end, end. With a [`delay`](Self::delay), the attack starts
+    /// after it; [`breakpoints`](Self::breakpoints) has the delay too.
     #[must_use]
     pub fn points(&self) -> [[f32; 2]; 5] {
-        let [a, d, s, r] = self.adsr.map(|v| v.clamp(0, 127) as f32 / 127.0);
-        let (seg, hold) = (0.27, 0.14);
-        let x1 = a * seg;
-        let x2 = x1 + d * seg;
-        let x3 = x2 + hold;
-        let x4 = x3 + r * seg;
-        let k = 1.0 / x4.max(0.6);
-        [
-            [0.0, 0.0],
-            [x1 * k, 1.0],
-            [x2 * k, s],
-            [x3 * k, s],
-            [x4 * k, 0.0],
-        ]
+        let all = self.breakpoints();
+        let tail = &all[all.len() - 5..];
+        [tail[0], tail[1], tail[2], tail[3], tail[4]]
+    }
+
+    /// Every breakpoint in 0..=1 (x right, y up): start, the delay's end (with a delay),
+    /// peak, decay end, hold end, end.
+    #[must_use]
+    pub fn breakpoints(&self) -> Vec<[f32; 2]> {
+        let [a, d, s, r] = self.adsr;
+        let s = (s.clamp(0, self.sustain_max) as f32 / self.sustain_max as f32).clamp(0.0, 1.0);
+        let delay = self.delay.map(|t| t.max(0));
+        // Cumulative x of each stage's end, then a scale to fit them to the width.
+        let (xs, k) = if let Some(hold) = self.hold {
+            let t = |v: i32| v.max(0) as f32;
+            let x0 = delay.map_or(0.0, t);
+            let x1 = x0 + t(a);
+            let x2 = x1 + t(d);
+            let x3 = x2 + hold as f32;
+            let x4 = x3 + t(r);
+            ([x0, x1, x2, x3, x4], 1.0 / x4.max(1.0))
+        } else {
+            let t = |v: i32| v.clamp(0, 127) as f32 / 127.0;
+            let (seg, hold) = (0.27, 0.14);
+            let x0 = delay.map_or(0.0, |v| t(v) * seg);
+            let x1 = x0 + t(a) * seg;
+            let x2 = x1 + t(d) * seg;
+            let x3 = x2 + hold;
+            let x4 = x3 + t(r) * seg;
+            ([x0, x1, x2, x3, x4], 1.0 / x4.max(0.6))
+        };
+        let [x0, x1, x2, x3, x4] = xs.map(|x| x * k);
+        let mut pts = vec![[0.0, 0.0]];
+        if delay.is_some() {
+            pts.push([x0, 0.0]);
+        }
+        pts.extend([[x1, 1.0], [x2, s], [x3, s], [x4, 0.0]]);
+        pts
     }
 }
 
@@ -180,13 +254,20 @@ impl Widget for Envelope {
                 plot.bottom() - q[1] * plot.height(),
             )
         };
-        let pts = self.points();
+        let pts = self.breakpoints();
         let p = ui.painter();
+        if self.baseline {
+            p.hline(
+                rect.x_range(),
+                plot.bottom(),
+                Stroke::new(1.0_f32, skin.line_hi()),
+            );
+        }
         p.add(Shape::line(
             pts.iter().copied().map(at).collect(),
             Stroke::new(1.5_f32, skin.ink),
         ));
-        for q in &pts[1..4] {
+        for q in &pts[1..pts.len() - 1] {
             p.circle_filled(at(*q), 3.5, skin.ink);
         }
         resp

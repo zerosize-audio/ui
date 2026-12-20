@@ -273,6 +273,9 @@ pub struct RowEvent {
 /// One 48 px row of a list: an index (accent when selected), cells at the column offsets,
 /// a lifted fill when selected, a hairline under it, and optional reorder arrows on the
 /// selected or hovered row. Mono 15 for cells; cells past `small_from` use mono 12.
+///
+/// With [`detail`](Self::detail) the first cell gets a second line under it (a program's name over
+/// its description).
 #[must_use = "call `show`"]
 pub struct TableRow<'a> {
     index: &'a str,
@@ -282,6 +285,9 @@ pub struct TableRow<'a> {
     marked: bool,
     reorder: Option<(bool, bool)>,
     small_from: usize,
+    height: f32,
+    style: Option<Type>,
+    detail: Option<&'a str>,
 }
 
 impl<'a> TableRow<'a> {
@@ -295,7 +301,28 @@ impl<'a> TableRow<'a> {
             marked: false,
             reorder: None,
             small_from: usize::MAX,
+            height: Self::HEIGHT,
+            style: None,
+            detail: None,
         }
+    }
+    /// Default row height.
+    pub const HEIGHT: f32 = 48.0;
+    /// Row height (default [`HEIGHT`](Self::HEIGHT)).
+    pub fn height(mut self, h: f32) -> Self {
+        self.height = h;
+        self
+    }
+    /// Text style of the cells (default mono 15): names in [`Type::BODY`], say.
+    pub fn style(mut self, style: Type) -> Self {
+        self.style = Some(style);
+        self
+    }
+    /// A second line under the first cell, in the sub-label style (`ink_3`): a name's
+    /// description. The first cell moves up to make room.
+    pub fn detail(mut self, text: &'a str) -> Self {
+        self.detail = Some(text);
+        self
     }
     pub fn selected(mut self, on: bool) -> Self {
         self.selected = on;
@@ -317,9 +344,14 @@ impl<'a> TableRow<'a> {
         self
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one row's cells, lines and arrows share one geometry"
+    )]
     pub fn show(self, ui: &mut Ui) -> RowEvent {
         let skin = Skin::current(ui.ctx());
-        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::click());
+        let (rect, resp) =
+            ui.allocate_exact_size(vec2(ui.available_width(), self.height), Sense::click());
         let p = ui.painter().clone();
         if self.selected {
             p.rect_filled(rect, 0.0, skin.press());
@@ -371,16 +403,36 @@ impl<'a> TableRow<'a> {
             let style = if i >= self.small_from {
                 Type::CAPTION.sized(12.0)
             } else {
-                cell
+                self.style.unwrap_or(cell)
             };
-            paint_tracked(
-                &clip,
-                Pos2::new(rect.left() + x, y),
-                Align2::LEFT_CENTER,
-                text,
-                style,
-                ink,
-            );
+            if let Some(sub) = self.detail.filter(|_| i == 0) {
+                // Two lines about the row's centre: the cell above, its sub-line under.
+                paint_tracked(
+                    &clip,
+                    Pos2::new(rect.left() + x, y - 1.0),
+                    Align2::LEFT_BOTTOM,
+                    text,
+                    style,
+                    ink,
+                );
+                paint_tracked(
+                    &clip,
+                    Pos2::new(rect.left() + x, y + 3.0),
+                    Align2::LEFT_TOP,
+                    sub,
+                    Type::SUBLABEL,
+                    skin.ink_3(),
+                );
+            } else {
+                paint_tracked(
+                    &clip,
+                    Pos2::new(rect.left() + x, y),
+                    Align2::LEFT_CENTER,
+                    text,
+                    style,
+                    ink,
+                );
+            }
         }
         let mut ev = RowEvent {
             clicked: resp.clicked(),

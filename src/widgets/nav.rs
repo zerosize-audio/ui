@@ -82,6 +82,7 @@ impl Widget for Readout<'_> {
 pub struct Header<'a> {
     brand: &'a str,
     status: Option<&'a str>,
+    status_color: Option<egui::Color32>,
 }
 
 impl<'a> Header<'a> {
@@ -89,10 +90,17 @@ impl<'a> Header<'a> {
         Self {
             brand,
             status: None,
+            status_color: None,
         }
     }
     pub fn status(mut self, status: &'a str) -> Self {
         self.status = Some(status);
+        self
+    }
+    /// The status line's colour, for an engine state that must stand out (accent while
+    /// files are missing, ink while booting). Defaults to `ink_2`.
+    pub fn status_color(mut self, color: egui::Color32) -> Self {
+        self.status_color = Some(color);
         self
     }
 
@@ -129,7 +137,7 @@ impl<'a> Header<'a> {
         left.spacing_mut().item_spacing.x = metrics::SPACE_10;
         readouts(&mut left);
         if let Some(s) = self.status {
-            left.add(StatusText(s));
+            left.add(StatusText(s, self.status_color));
         }
         let mut right = ui.new_child(
             egui::UiBuilder::new()
@@ -145,11 +153,11 @@ impl<'a> Header<'a> {
     }
 }
 
-struct StatusText<'a>(&'a str);
+struct StatusText<'a>(&'a str, Option<egui::Color32>);
 
 impl Widget for StatusText<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
-        let col = Skin::current(ui.ctx()).ink_2();
+        let col = self.1.unwrap_or_else(|| Skin::current(ui.ctx()).ink_2());
         let w = tracked_width(ui.painter(), Type::STATUS, self.0);
         let (rect, resp) =
             ui.allocate_exact_size(vec2(w, Type::READOUT.size + 4.0), Sense::hover());

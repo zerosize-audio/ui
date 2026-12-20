@@ -5,7 +5,7 @@ use egui::{
     Ui, Vec2, Widget, vec2,
 };
 
-use crate::{Skin, Type, text::paint_tracked, text::tracked_width};
+use crate::{Skin, Type, entry, text::paint_tracked, text::tracked_width};
 
 /// Paint an LED of `color` at `brightness` (0..=255) centred at `c`: a glow of two soft discs
 /// and the dot. Dark, it shows as an unlit `grid` dot.
@@ -117,12 +117,18 @@ pub fn meter_ballistics(ui: &Ui, id_salt: impl std::hash::Hash, peak: f32) -> f3
 }
 
 /// Horizontal level meter: `line` track, ink level, an accent tick at 0 dBFS; above
-/// 0 dBFS the level turns accent. Optional dBFS readout under it.
+/// 0 dBFS (or [`hot`](Self::hot)) the level turns accent. Optional dBFS readout under it,
+/// a peak-hold dot, its own dB scale and scale marks.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct LevelMeter {
     db: f32,
     width: f32,
     readout: bool,
+    scale: Option<fn(f32) -> f32>,
+    peak: Option<f32>,
+    hot: f32,
+    thickness: f32,
+    ticks: &'static [f32],
 }
 
 impl LevelMeter {
@@ -132,6 +138,11 @@ impl LevelMeter {
             db,
             width: 136.0,
             readout: false,
+            scale: None,
+            peak: None,
+            hot: 0.0,
+            thickness: 2.0,
+            ticks: &[],
         }
     }
     pub fn width(mut self, w: f32) -> Self {
@@ -143,6 +154,33 @@ impl LevelMeter {
         self.readout = on;
         self
     }
+    /// Where a level in dBFS sits along the meter, 0..=1. Defaults to [`LevelMeter::frac`]
+    /// (linear in dB from [`METER_FLOOR_DB`] to [`METER_TOP_DB`]); an analyzer may spread the
+    /// top of the scale (a power curve over -60..0).
+    pub fn scale(mut self, scale: fn(f32) -> f32) -> Self {
+        self.scale = Some(scale);
+        self
+    }
+    /// A peak-hold dot at `db` dBFS.
+    pub fn peak(mut self, db: f32) -> Self {
+        self.peak = Some(db);
+        self
+    }
+    /// Above this level (dBFS, default 0) the level and the peak dot turn accent.
+    pub fn hot(mut self, db: f32) -> Self {
+        self.hot = db;
+        self
+    }
+    /// Thickness of the lit level, in points (default 2, the track's).
+    pub fn thickness(mut self, t: f32) -> Self {
+        self.thickness = t.max(1.0);
+        self
+    }
+    /// Scale marks under the meter: a short tick and the dB value at each.
+    pub fn ticks(mut self, ticks: &'static [f32]) -> Self {
+        self.ticks = ticks;
+        self
+    }
 
     /// Position of `db` on the scale, 0..=1.
     #[must_use]
@@ -151,28 +189,74 @@ impl LevelMeter {
     }
 }
 
+/// From a [`LevelMeter`]'s track centre down to its scale ticks, and their length.
+const METER_TICK_GAP: f32 = 18.0;
+const METER_TICK_LEN: f32 = 6.0;
+/// From a [`LevelMeter`]'s track centre down to the centre of its scale labels.
+const METER_TICK_LABEL: f32 = 37.0;
+
 impl Widget for LevelMeter {
     fn ui(self, ui: &mut Ui) -> Response {
         let skin = Skin::current(ui.ctx());
-        let h = if self.readout { 34.0 } else { 10.0 };
+        let lit_h = self.thickness;
+        // The track sits 5 down; a thicker level or a peak dot needs room above it.
+        let dot_d = if self.peak.is_some() {
+            2.0 * lit_h + 2.0
+        } else {
+            0.0
+        };
+        let room = (lit_h.max(dot_d) / 2.0 - 1.0).max(0.0).ceil();
+        let marks = if self.ticks.is_empty() {
+            0.0
+        } else {
+            METER_TICK_LABEL + 8.0
+        };
+        let h = if self.readout { 34.0 } else { 10.0 } + 2.0 * room + marks;
         let (rect, resp) = ui.allocate_exact_size(vec2(self.width, h), Sense::hover());
         let track = Rect::from_min_size(
-            Pos2::new(rect.left(), rect.top() + 4.0),
+            Pos2::new(rect.left(), rect.top() + 4.0 + room),
             vec2(self.width, 2.0),
         );
+        let frac = self.scale.unwrap_or(Self::frac);
+        let x_of = |db: f32| track.left() + track.width() * frac(db).clamp(0.0, 1.0);
         let p = ui.painter();
         p.rect_filled(track, 0.0, skin.line());
-        let lit = Rect::from_min_size(
-            track.min,
-            vec2(track.width() * Self::frac(self.db), track.height()),
+        let lit = Rect::from_min_max(
+            Pos2::new(track.left(), track.center().y - lit_h / 2.0),
+            Pos2::new(x_of(self.db), track.center().y + lit_h / 2.0),
         );
-        p.rect_filled(lit, 0.0, if self.db > 0.0 { skin.accent } else { skin.ink });
-        let zero = track.left() + track.width() * Self::frac(0.0);
+        let hot = |db: f32| if db > self.hot { skin.accent } else { skin.ink };
+        p.rect_filled(lit, 0.0, hot(self.db));
+        let zero = x_of(0.0);
         p.vline(
             zero,
             (track.top() - 3.0)..=(track.bottom() + 3.0),
             Stroke::new(1.0_f32, skin.accent),
         );
+        if let Some(peak) = self.peak {
+            p.circle_filled(
+                Pos2::new(x_of(peak), track.center().y),
+                lit_h + 1.0,
+                hot(peak),
+            );
+        }
+        for &db in self.ticks {
+            let x = x_of(db);
+            let y = track.center().y;
+            p.vline(
+                x,
+                (y + METER_TICK_GAP)..=(y + METER_TICK_GAP + METER_TICK_LEN),
+                Stroke::new(1.0_f32, skin.ink_3()),
+            );
+            paint_tracked(
+                p,
+                Pos2::new(x, y + METER_TICK_LABEL),
+                Align2::CENTER_CENTER,
+                &format!("{db:.0}"),
+                Type::SUBLABEL,
+                skin.ink_3(),
+            );
+        }
         if self.readout {
             let t = if self.db <= METER_FLOOR_DB {
                 "-INF DBFS".to_owned()
@@ -181,7 +265,7 @@ impl Widget for LevelMeter {
             };
             paint_tracked(
                 p,
-                Pos2::new(rect.center().x, rect.bottom()),
+                Pos2::new(rect.center().x, rect.bottom() - marks),
                 Align2::CENTER_BOTTOM,
                 &t,
                 Type::CAPTION,
@@ -371,6 +455,257 @@ impl Widget for SliceRow<'_> {
         if let Some(out) = self.clicked {
             *out = clicked;
         }
+        resp
+    }
+}
+
+/// Room above and below a [`StepBar`]'s box for its value and its number.
+const STEP_TEXT_H: f32 = 28.0;
+
+/// One sequencer step: a tall outlined box filled from the bottom to its value, the value
+/// above it and the step's number under it. Values outside the bar's range can stand for a
+/// word ([`label`](Self::label): RST) or a rest ([`rest`](Self::rest): OFF, dimmed).
+///
+/// The fill is `ink_2`, and **accent** while the value differs from [`stored`](Self::stored).
+/// A press or drag puts the value under the pointer; Alt-click sets
+/// [`default`](Self::default) (else `stored`, else the range start); right-click toggles the
+/// rest, back to the middle of the range; double-click types (the double-click's presses are
+/// undone first). Enter sets, Escape cancels.
+///
+/// # Examples
+///
+/// ```
+/// # egui::__run_test_ui(|ui| {
+/// let mut step = 64;
+/// ui.add(zerosize_ui::StepBar::new(&mut step, 0..=100).number("1").rest(101, "OFF"));
+/// # });
+/// ```
+#[must_use = "add it with `ui.add(...)`"]
+pub struct StepBar<'a> {
+    value: &'a mut i32,
+    range: std::ops::RangeInclusive<i32>,
+    size: Vec2,
+    number: &'a str,
+    stored: Option<i32>,
+    default: Option<i32>,
+    labels: &'a [(i32, &'a str)],
+    rest: Option<(i32, &'a str)>,
+    format: Option<&'a dyn Fn(i32) -> String>,
+    parse: Option<entry::Reader<'a>>,
+    id_salt: Option<egui::Id>,
+}
+
+impl<'a> StepBar<'a> {
+    /// `range` is what the bar spans; values outside it are words ([`label`](Self::label),
+    /// [`rest`](Self::rest)).
+    pub fn new(value: &'a mut i32, range: std::ops::RangeInclusive<i32>) -> Self {
+        Self {
+            value,
+            range,
+            size: vec2(60.0, 300.0),
+            number: "",
+            stored: None,
+            default: None,
+            labels: &[],
+            rest: None,
+            format: None,
+            parse: None,
+            id_salt: None,
+        }
+    }
+    /// Size of the box; the value and number add [`StepBar::TEXT_H`] above and below.
+    pub fn size(mut self, w: f32, h: f32) -> Self {
+        self.size = vec2(w, h);
+        self
+    }
+    /// The step's number, under the box.
+    pub fn number(mut self, number: &'a str) -> Self {
+        self.number = number;
+        self
+    }
+    /// The value in the stored pattern; a different value fills in accent.
+    pub fn stored(mut self, v: i32) -> Self {
+        self.stored = Some(v);
+        self
+    }
+    /// The value Alt-click sets (a reset step, say).
+    pub fn default(mut self, v: i32) -> Self {
+        self.default = Some(v);
+        self
+    }
+    /// Values outside the bar's range shown as a word in the box, in ink (RST).
+    pub fn label(mut self, labels: &'a [(i32, &'a str)]) -> Self {
+        self.labels = labels;
+        self
+    }
+    /// The rest value and its word (OFF): drawn dimmed; right-click toggles it.
+    pub fn rest(mut self, v: i32, text: &'a str) -> Self {
+        self.rest = Some((v, text));
+        self
+    }
+    /// How a value is shown above the box and typed back.
+    pub fn format(mut self, f: &'a dyn Fn(i32) -> String) -> Self {
+        self.format = Some(f);
+        self
+    }
+    /// Read typed text with `parse`, which may return a word's value or the rest. Without
+    /// it, typed text reads as the bar's values, a label's or the rest's word.
+    pub fn parse(mut self, parse: entry::Reader<'a>) -> Self {
+        self.parse = Some(parse);
+        self
+    }
+    /// Tell steps apart (the step's parameter).
+    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
+        self.id_salt = Some(egui::Id::new(salt));
+        self
+    }
+
+    /// Room above and below the box for the value and the number.
+    pub const TEXT_H: f32 = STEP_TEXT_H;
+}
+
+/// The word a [`StepBar`] shows for `v`, if it is one, and whether it is the (dimmed) rest.
+fn step_word<'a>(
+    labels: &[(i32, &'a str)],
+    rest: Option<(i32, &'a str)>,
+    v: i32,
+) -> Option<(&'a str, bool)> {
+    labels
+        .iter()
+        .find(|(w, _)| *w == v)
+        .map(|(_, t)| (*t, false))
+        .or_else(|| rest.filter(|(r, _)| *r == v).map(|(_, t)| (t, true)))
+}
+
+impl Widget for StepBar<'_> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the step's gestures and its drawing share one geometry"
+    )]
+    fn ui(self, ui: &mut Ui) -> Response {
+        let skin = Skin::current(ui.ctx());
+        let (lo, hi) = (*self.range.start(), *self.range.end());
+        let span = (hi - lo).max(1) as f32;
+        let (outer, _) =
+            ui.allocate_exact_size(self.size + vec2(0.0, 2.0 * STEP_TEXT_H), Sense::hover());
+        let boxed = Rect::from_min_size(outer.min + vec2(0.0, STEP_TEXT_H), self.size);
+        let id = ui
+            .id()
+            .with(("zs-step-bar", self.id_salt.unwrap_or(egui::Id::NULL)));
+        let mut resp = ui.interact(boxed, id, Sense::click_and_drag());
+        let key = id.with("typed");
+        let value_at = Rect::from_center_size(
+            Pos2::new(boxed.center().x, boxed.top() - STEP_TEXT_H / 2.0),
+            vec2(self.size.x + 8.0, STEP_TEXT_H),
+        );
+        let plain = |v: i32| v.to_string();
+        let fmt: &dyn Fn(i32) -> String = self.format.unwrap_or(&plain);
+        let (labels, rest_word) = (self.labels, self.rest);
+        let show =
+            |v: i32| step_word(labels, rest_word, v).map_or_else(|| fmt(v), |(t, _)| t.to_owned());
+        let before = *self.value;
+        let alt = ui.input(|i| i.modifiers.alt);
+
+        let restore = entry::before_press(ui, &resp, *self.value);
+        if let Some(b) = restore {
+            *self.value = b;
+        } else if resp.clicked() && alt {
+            *self.value = self.default.or(self.stored).unwrap_or(lo);
+        } else if !alt
+            && !entry::is_open(ui.ctx(), key)
+            && (resp.dragged() || resp.clicked())
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            let f = ((boxed.bottom() - p.y) / boxed.height()).clamp(0.0, 1.0);
+            *self.value = lo + (f * span).round() as i32;
+        }
+        if resp.secondary_clicked()
+            && let Some((r, _)) = rest_word
+        {
+            *self.value = if *self.value == r { lo.midpoint(hi) } else { r };
+        }
+        if restore.is_some() && !alt {
+            entry::open(ui.ctx(), key, show(*self.value));
+        }
+        let parse = self.parse;
+        let read = |t: &str| {
+            if let Some(parse) = parse {
+                return parse(t);
+            }
+            let typed = t.trim().to_uppercase();
+            labels
+                .iter()
+                .copied()
+                .chain(rest_word)
+                .find(|(_, w)| w.to_uppercase() == typed)
+                .map(|(v, _)| v)
+                .or_else(|| entry::read(t, lo, hi, fmt))
+        };
+        if let Some(v) = entry::show(ui, key, value_at, &read) {
+            *self.value = v;
+        }
+        if *self.value != before {
+            resp.mark_changed();
+        }
+
+        let v = *self.value;
+        let p = ui.painter();
+        let outline = if resp.hovered() {
+            skin.ink_3()
+        } else {
+            skin.line_hi()
+        };
+        p.rect_stroke(
+            boxed,
+            CornerRadius::same(crate::metrics::RADIUS_SM),
+            Stroke::new(1.0_f32, outline),
+            StrokeKind::Inside,
+        );
+        let typing = entry::is_open(ui.ctx(), key);
+        if let Some((word, dim)) = step_word(labels, rest_word, v) {
+            paint_tracked(
+                p,
+                boxed.center(),
+                Align2::CENTER_CENTER,
+                word,
+                Type::CAPTION,
+                if dim { skin.ink_3() } else { skin.ink },
+            );
+        } else {
+            let f = ((v.clamp(lo, hi) - lo) as f32 / span).clamp(0.0, 1.0);
+            let bar = Rect::from_min_max(
+                Pos2::new(boxed.left() + 6.0, boxed.bottom() - boxed.height() * f),
+                Pos2::new(boxed.right() - 6.0, boxed.bottom() - 2.0),
+            );
+            let changed = self.stored.is_some_and(|s| s != v);
+            p.rect_filled(
+                bar,
+                CornerRadius::same(1),
+                if changed { skin.accent } else { skin.ink_2() },
+            );
+            if !typing {
+                paint_tracked(
+                    p,
+                    value_at.center(),
+                    Align2::CENTER_CENTER,
+                    &fmt(v),
+                    Type::VALUE_SM,
+                    skin.ink,
+                );
+            }
+        }
+        if !self.number.is_empty() {
+            paint_tracked(
+                p,
+                Pos2::new(boxed.center().x, boxed.bottom() + 16.0),
+                Align2::CENTER_CENTER,
+                self.number,
+                Type::SUBLABEL,
+                skin.ink_2(),
+            );
+        }
+        resp.rect = outer;
+        resp.widget_info(|| egui::WidgetInfo::slider(true, f64::from(v), self.number));
         resp
     }
 }

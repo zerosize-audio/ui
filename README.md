@@ -98,40 +98,48 @@ Per-plugin choices, one per plugin:
 
 `window::resize_grip(ui, window_size, design_size, default_scale)` draws the corner grip and returns the size to request: pass it to `EguiState::set_requested_size`. It also returns the scale settled on at the end of a drag, to save for new instances. Call `window::apply_zoom(ctx, window_size, design_size)` each frame so the design fills the window.
 
+Both keep the scale within 0.6–2.5× of the design. A plugin with its own range passes a `ScaleLimits` to `window::resize_grip_within` and `window::apply_zoom_within` (`ScaleLimits::new(0.5, 1.6)` for 640 × 480 to 2048 × 1536 of a 1280 × 960 design); `ScaleLimits::scaled_size` and `current_scale` give the sizes for its host and its saved scale.
+
 ## Widgets
 
 | Widget | What |
 |---|---|
-| `Knob` | value ring, `Large` 112 / `Medium` 88 / `Small` 64 / `Mini` 20; arc turns accent when dragged or ≠ `stored`; `show_at` places it at a fixed rect, `entry_at` moves its typed field |
+| `Knob` | value ring, `Large` 112 / `Medium` 88 / `Small` 64 / `Mini` 20; arc turns accent when dragged or ≠ `stored`; `show_at` places it at a fixed rect, `entry_at` moves its typed field; `parse` reads typed text with the plugin's own reader, `overrange` shows a stored value past the range as it is |
 | `Button` | 36 px outlined; `strong` for the primary action; `Icon::Dice / Stop / Play` |
-| `Capsule` | pill toggle with LED, for engine-wide switches in the header |
+| `Capsule` | pill toggle with LED, for engine-wide switches in the header; `width` (with `Capsule::width_for`) keeps a row still when the text changes (START / STOP) |
 | `Segment` | inline options, accent underline on the chosen one, optional caption |
 | `AmountSlider` | 0..=1 amount with percentage (randomise AMOUNT) |
 | `patch_stepper` | huge program number between ‹ › |
-| `Header` | 60 px top bar: wordmark, `Readout`s, status, right-aligned tools |
+| `Header` | 60 px top bar: wordmark, `Readout`s, status (`status_color` for an engine state), right-aligned tools |
 | `TabBar` | 80 px bottom navigation, accent dot over the active page |
 | `Node`, `signal_chain` | signal-flow blocks and the wired row of them |
-| `DotGraph`, `Envelope` | dotted-grid plots and ADSR drawings |
-| `Field`, `Label`, `body`, `rule`, `faceplate` | fields, tracked text, prose, dividers, the frame |
+| `SignalChain` | the wired row with a grid of sources on its left (four oscillators 2 × 2 into FILTER, VCA, OUT); reports `ChainHit::Source` / `ChainHit::Node` |
+| `DotGraph`, `Envelope` | dotted-grid plots and ADSR drawings; `Envelope::delay` adds a delay stage, `proportional` gives stages width by time, `sustain_max` sets the sustain scale, `baseline` the zero line |
+| `Field`, `Label`, `body`, `rule`, `faceplate` | fields (`hint` in `ink_3` while empty, `char_limit`, `height`, `font`), tracked text, prose, dividers, the frame |
 | `Segment` + `Mark::Accent` | compact accent-text choices: SYNC HOST INT, selector positions 1–8 |
 | `Switch` | boxed choice row for settings (HOST \| INTERNAL) |
 | `NumberField` | boxed integer (notes, CC numbers): same gestures as a knob, accent while learning |
 | `Pad`, `led`, `led_rgb` | momentary pads with an LED; glowing LEDs |
-| `LevelMeter`, `meter_ballistics` | output meter with peak hold and a 0 dBFS tick |
+| `LevelMeter`, `meter_ballistics` | output meter with peak hold and a 0 dBFS tick; `scale`, `peak`, `hot`, `thickness` and `ticks` for an analyzer's meter |
 | `Waveform`, `Peaks` | sample as bars, slice numbers, playing slice, crop handles |
 | `SliceRow` | slice or step nodes on a hairline, current in accent |
-| `table_header`, `TableRow` | sample lists: selection, playing mark, reorder arrows |
+| `table_header`, `TableRow` | sample lists: selection, playing mark, reorder arrows; `detail` puts a second line under the first cell (a program's description), `height` and `style` for denser lists |
 | `nav_switch` | page name + setup gear in one box |
 | `Bar`, `spinner`, `Link`, `note` | capacity bars, busy arc, accent links, small mono hints |
 | `Numeral` | big unboxed value that is itself the control (ATTACK 14): knob gestures |
-| `Stepper` | `CAPTION ‹ value ›` in a header row: chevrons, wheel, typing, Alt-click reset |
+| `Stepper` | `CAPTION ‹ value ›` in a header row: chevrons, wheel, typing, Alt-click reset; `list(rows)` adds a ▾ mark and a click on the value opens every value in a `PopupList`; `parse`, `style`, `chevron_size`, `height`, `fit_value` for steppers inside a page |
+| `PopupList` | the values of a choice in columns under the value that opened it: current in accent on a lifted cell, click picks, Escape or a click outside closes |
+| `Slider` | bipolar amount on a 2 px track, accent from the origin to the value, value cell on the right (modulation amounts) |
+| `StepBar` | a sequencer step: a box filled to the value, value above, number below; words for values past the range (RST), a dimmed rest (OFF) that right-click toggles |
 | `NodeGraph` | dotted-grid plot with draggable breakpoints (envelope editing) |
 | `Knob::origin` | bipolar arc from a centre value (pan, ±dB trim) |
 | `paint_ring`, `paint_empty_ring` | the knob's ring for controls with their own gestures; an empty slot |
 | `Popover`, `settings_row` | raised panel with title and close cross; label column + controls rows |
 | `key_group` | boxed row of text and icon keys (LCD \| ⚙ \| ■), with a light on an icon |
 
-Lower level: `paint_tracked` / `tracked_width` for letter-spaced text in any `Type` of the scale, `text::fit` / `text::ellipsize` to make a name fit, and the `entry` module for typed values on your own controls (`entry::name_entry` for names that also open a list on a single click).
+Lower level: `paint_tracked` / `tracked_width` for letter-spaced text in any `Type` of the scale, `text::fit` / `text::ellipsize` to make a name fit, and the `entry` module for typed values on your own controls (`entry::name_entry` for names that also open a list on a single click, `entry::before_press` for controls a press sets, so a double-click types the value from before it).
+
+![A synth editor's parts in the Blueprint skin: a stepper with its list open, a signal chain with sources, a DADSR envelope, modulation sliders, sequencer steps, program rows, a field hint and an analyzer meter](docs/synth-blueprint.png)
 
 ## The 3D background slot
 
@@ -179,7 +187,7 @@ Take line and fog colours from the `Skin` passed to `shape` (`Skin::linear` give
 cargo run --release --example snapshot -- docs
 ```
 
-This renders the HOME page in every preset, plus Digicore's PLAY and BANK pages, to PNG through a small software rasterizer of egui's own output. Use it to check a new skin, or in CI. `cargo run --example measure` prints where text and controls land, to the quarter pixel.
+This renders the HOME page in every preset, plus Digicore's PLAY and BANK pages, an EDIT page and a page of synth parts, to PNG through a small software rasterizer of egui's own output. Use it to check a new skin, or in CI. `cargo run --example measure` prints where text and controls land, to the quarter pixel.
 
 ## Fonts and licences
 

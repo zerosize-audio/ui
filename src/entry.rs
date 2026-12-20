@@ -7,6 +7,10 @@ use egui::{CornerRadius, Id, Rect, Ui, vec2};
 
 use crate::{Skin, text};
 
+/// A plugin's own reader of typed text, for controls that take one (`parse`): the value the
+/// text stands for, or `None` when it reads as nothing.
+pub type Reader<'a> = &'a dyn Fn(&str) -> Option<i32>;
+
 /// Reads typed text back as a value in `lo..=hi`, the inverse of the display `label`.
 /// One rule for every format: exact label, then a number (nearest label number wins, so
 /// out-of-range input clamps; `+`, `%` and surrounding spaces are ignored), then a unique
@@ -217,6 +221,33 @@ pub fn alt_clicked(ui: &Ui, resp: &egui::Response) -> bool {
 pub fn plain_clicked(ui: &Ui, resp: &egui::Response) -> bool {
     resp.clicked() && !resp.double_clicked() && !ui.input(|i| i.modifiers.alt)
 }
+
+/// For a control a press sets (a slider, a sequencer step): on the frame of a double-click on
+/// `resp`, the value from before its first press, so the double-click can put it back and
+/// type. `v` is the control's value this frame, before the press acts on it.
+///
+/// Call it every frame, before the press changes the value.
+pub fn before_press(ui: &Ui, resp: &egui::Response, v: i32) -> Option<i32> {
+    let id = resp.id.with("zs-before-press");
+    let (pressed, now) = ui.input(|i| (i.pointer.primary_pressed(), i.time));
+    if pressed && resp.hovered() {
+        let last = ui.ctx().data(|d| d.get_temp::<(i32, f64)>(id));
+        // The second press of a double-click keeps the first's value.
+        if last.is_none_or(|(_, t)| now - t > DOUBLE_CLICK) {
+            ui.ctx().data_mut(|d| d.insert_temp(id, (v, now)));
+        }
+    }
+    if resp.double_clicked() {
+        ui.ctx()
+            .data(|d| d.get_temp::<(i32, f64)>(id))
+            .map(|(v, _)| v)
+    } else {
+        None
+    }
+}
+
+/// Longest gap between the presses of a double-click, as egui counts them.
+const DOUBLE_CLICK: f64 = 0.3;
 
 /// The egui temp memory slot of the rect the open field was drawn at.
 fn rect_slot() -> Id {

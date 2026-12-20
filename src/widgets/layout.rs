@@ -152,6 +152,10 @@ pub fn body(ui: &mut Ui, text: &str) -> Response {
 pub struct Field<'a> {
     text: FieldText<'a>,
     width: f32,
+    height: f32,
+    hint: Option<&'a str>,
+    char_limit: Option<usize>,
+    font: Option<egui::FontId>,
 }
 
 enum FieldText<'a> {
@@ -164,16 +168,46 @@ impl<'a> Field<'a> {
         Self {
             text: FieldText::Shown(text),
             width: 480.0,
+            height: metrics::FIELD_H,
+            hint: None,
+            char_limit: None,
+            font: None,
         }
     }
     pub fn editable(text: &'a mut String) -> Self {
         Self {
             text: FieldText::Edit(text),
             width: 480.0,
+            height: metrics::FIELD_H,
+            hint: None,
+            char_limit: None,
+            font: None,
         }
     }
     pub fn width(mut self, w: f32) -> Self {
         self.width = w;
+        self
+    }
+    /// Height: [`metrics::FIELD_H`] (40) by default; [`metrics::BUTTON_H`] (36) beside
+    /// buttons in one row.
+    pub fn height(mut self, h: f32) -> Self {
+        self.height = h;
+        self
+    }
+    /// Text shown in `ink_3` while the field is empty (FOLDER WITH THE OS FILES).
+    pub fn hint(mut self, hint: &'a str) -> Self {
+        self.hint = Some(hint);
+        self
+    }
+    /// The text's font: Geist Mono 14 by default; a name typed in place, say, in
+    /// [`text::sans`](crate::text::sans) at the size it is shown in.
+    pub fn font(mut self, font: egui::FontId) -> Self {
+        self.font = Some(font);
+        self
+    }
+    /// The most characters an editable field takes (a name that has to fit a display).
+    pub fn char_limit(mut self, n: usize) -> Self {
+        self.char_limit = Some(n);
         self
     }
 }
@@ -181,8 +215,7 @@ impl<'a> Field<'a> {
 impl Widget for Field<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let skin = Skin::current(ui.ctx());
-        let (rect, resp) =
-            ui.allocate_exact_size(vec2(self.width, metrics::FIELD_H), Sense::hover());
+        let (rect, resp) = ui.allocate_exact_size(vec2(self.width, self.height), Sense::hover());
         let p = ui.painter();
         p.rect_filled(rect, CornerRadius::same(metrics::RADIUS_MD), skin.field());
         let hovered = resp.hovered();
@@ -200,28 +233,41 @@ impl Widget for Field<'_> {
             StrokeKind::Inside,
         );
         let inner = rect.shrink2(vec2(14.0, 0.0));
+        let font = crate::text::resolve_in(
+            ui.ctx(),
+            self.font.unwrap_or_else(|| crate::text::mono(14.0)),
+        );
         match self.text {
             FieldText::Shown(t) => {
-                let font = crate::text::resolve_in(ui.ctx(), crate::text::mono(14.0));
+                let (shown, color) = match self.hint {
+                    Some(h) if t.is_empty() => (h, skin.ink_3()),
+                    _ => (t, skin.ink),
+                };
                 let galley = ui
                     .painter()
-                    .layout(t.to_owned(), font, skin.ink, f32::INFINITY);
+                    .layout(shown.to_owned(), font, color, f32::INFINITY);
                 let clip = ui.painter().with_clip_rect(inner);
                 clip.galley(
                     Pos2::new(inner.left(), inner.center().y - galley.size().y / 2.0),
                     galley,
-                    skin.ink,
+                    color,
                 );
                 resp
             }
-            FieldText::Edit(s) => ui.put(
-                inner,
-                egui::TextEdit::singleline(s)
-                    .font(crate::text::resolve_in(ui.ctx(), crate::text::mono(14.0)))
+            FieldText::Edit(s) => {
+                let mut edit = egui::TextEdit::singleline(s)
+                    .font(font.clone())
                     .text_color(skin.ink)
                     .frame(false)
-                    .vertical_align(egui::Align::Center),
-            ),
+                    .vertical_align(egui::Align::Center);
+                if let Some(h) = self.hint {
+                    edit = edit.hint_text(egui::RichText::new(h).font(font).color(skin.ink_3()));
+                }
+                if let Some(n) = self.char_limit {
+                    edit = edit.char_limit(n);
+                }
+                ui.put(inner, edit)
+            }
         }
     }
 }

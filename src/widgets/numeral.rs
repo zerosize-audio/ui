@@ -1,10 +1,13 @@
-//! Unboxed values: the big draggable numeral and the `CAPTION ‹ value ›` stepper.
+//! Unboxed values: the big draggable numeral and the `CAPTION ‹ value ›` stepper (with its
+//! optional list of every value).
 
 use std::ops::RangeInclusive;
 
 use egui::{Align2, Pos2, Rect, Response, Sense, Ui, Widget, vec2};
 
-use crate::{Icon, Skin, Type, entry, metrics, text::paint_tracked, text::tracked_width};
+use crate::{
+    Icon, PopupList, Skin, Type, entry, metrics, text::paint_tracked, text::tracked_width,
+};
 
 /// Chevron cell width of a [`Stepper`].
 const CHEVRON_W: f32 = 18.0;
@@ -184,6 +187,27 @@ impl Widget for Numeral<'_> {
 /// [`step`](Self::step), clamped to the range (or wrapping round with [`wrap`](Self::wrap)).
 /// Double-click on the value types it; Alt-click on the value resets to
 /// [`default`](Self::default). Nothing steps while the typed field is open.
+///
+/// With [`list`](Self::list) a down mark follows the chevrons, and a click on the value or the
+/// mark opens a [`PopupList`] of every value to pick from (a modulation destination, a filter
+/// model). A double-click still types: its second click closes the list again.
+///
+/// # Examples
+///
+/// ```
+/// # egui::__run_test_ui(|ui| {
+/// let names = ["OFF", "OSC 1", "OSC 2", "FILTER"];
+/// let fmt = |v: i32| names[v as usize].to_owned();
+/// let mut dest = 0;
+/// ui.add(
+///     zerosize_ui::Stepper::new(&mut dest, 0..=3)
+///         .format(&fmt)
+///         .list(16)
+///         .fit_value(true)
+///         .id_salt("dest"),
+/// );
+/// # });
+/// ```
 #[must_use = "add it with `ui.add(...)`"]
 pub struct Stepper<'a> {
     value: &'a mut i32,
@@ -194,7 +218,15 @@ pub struct Stepper<'a> {
     default: Option<i32>,
     accent: bool,
     format: Option<&'a dyn Fn(i32) -> String>,
+    parse: Option<entry::Reader<'a>>,
     id_salt: Option<egui::Id>,
+    style: Type,
+    chevron: f32,
+    height: f32,
+    fit: bool,
+    list: Option<usize>,
+    list_row_h: f32,
+    list_within: Option<Rect>,
 }
 
 impl<'a> Stepper<'a> {
@@ -208,7 +240,15 @@ impl<'a> Stepper<'a> {
             default: None,
             accent: false,
             format: None,
+            parse: None,
             id_salt: None,
+            style: Type::READOUT,
+            chevron: Icon::SIZE,
+            height: metrics::ROW_H,
+            fit: false,
+            list: None,
+            list_row_h: PopupList::ROW_H,
+            list_within: None,
         }
     }
     /// The caption before the chevrons (upper case).
@@ -241,31 +281,112 @@ impl<'a> Stepper<'a> {
         self.format = Some(f);
         self
     }
-    /// Tell two steppers with the same caption apart.
+    /// Read typed text with `parse` instead of [`entry::read`] over the formatted values: a
+    /// plugin's own reader (units, note names, aliases). `None` from it keeps the field open,
+    /// in danger. The value it returns is clamped to the range.
+    pub fn parse(mut self, parse: entry::Reader<'a>) -> Self {
+        self.parse = Some(parse);
+        self
+    }
+    /// Tell two steppers with the same caption apart. Also names the stepper's list for
+    /// [`Stepper::set_list_open`].
     pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
         self.id_salt = Some(egui::Id::new(salt));
         self
     }
+    /// The value's text style. Defaults to [`Type::READOUT`].
+    pub fn style(mut self, style: Type) -> Self {
+        self.style = style;
+        self
+    }
+    /// Size of the chevrons, in points. Defaults to [`Icon::SIZE`]; the chevron cells widen
+    /// with it. The list mark keeps the icon size.
+    pub fn chevron_size(mut self, size: f32) -> Self {
+        self.chevron = size;
+        self
+    }
+    /// Row height. Defaults to [`metrics::ROW_H`].
+    pub fn height(mut self, h: f32) -> Self {
+        self.height = h;
+        self
+    }
+    /// Size the value cell to the value shown, not the widest of the range's ends: for
+    /// names of very different lengths in running text (the next chevron follows the name).
+    pub fn fit_value(mut self, fit: bool) -> Self {
+        self.fit = fit;
+        self
+    }
+    /// Follow the chevrons with a down mark, and open a [`PopupList`] of every value, in
+    /// columns of `rows`, on a click on the value or the mark.
+    pub fn list(mut self, rows: usize) -> Self {
+        self.list = Some(rows.max(1));
+        self
+    }
+    /// Row height of the list. Defaults to [`PopupList::ROW_H`].
+    pub fn list_row_height(mut self, h: f32) -> Self {
+        self.list_row_h = h;
+        self
+    }
+    /// Keep the list inside `bounds` (see [`PopupList::within`]).
+    pub fn list_within(mut self, bounds: Rect) -> Self {
+        self.list_within = Some(bounds);
+        self
+    }
+
+    /// The id of the list of the stepper with `id_salt` (or caption).
+    #[must_use]
+    pub fn list_id(id_salt: impl std::hash::Hash) -> egui::Id {
+        list_id_of(egui::Id::new(id_salt))
+    }
+
+    /// Open or close the list of the stepper with `id_salt` (or caption), as a click on its
+    /// value would.
+    pub fn set_list_open(ctx: &egui::Context, id_salt: impl std::hash::Hash, open: bool) {
+        PopupList::set_open(ctx, Self::list_id(id_salt), open);
+    }
+
+    /// Whether the list of the stepper with `id_salt` (or caption) is open.
+    #[must_use]
+    pub fn list_open(ctx: &egui::Context, id_salt: impl std::hash::Hash) -> bool {
+        PopupList::is_open(ctx, Self::list_id(id_salt))
+    }
+}
+
+/// The list id of a stepper whose salt is already an id.
+fn list_id_of(salt: egui::Id) -> egui::Id {
+    egui::Id::new("zs-stepper-list").with(salt)
 }
 
 impl Widget for Stepper<'_> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one row's layout, gestures and list, kept together so they read as one widget"
+    )]
     fn ui(self, ui: &mut Ui) -> Response {
         let skin = Skin::current(ui.ctx());
         let (lo, hi) = (*self.range.start(), *self.range.end());
         let plain = |v: i32| v.to_string();
         let fmt: &dyn Fn(i32) -> String = self.format.unwrap_or(&plain);
-        let style = Type::READOUT;
+        let style = self.style;
+        let h = self.height;
+        let chev_w = CHEVRON_W.max(2.0 * self.chevron);
         let cap_w = if self.caption.is_empty() {
             0.0
         } else {
             tracked_width(ui.painter(), Type::CAPTION, self.caption) + CAPTION_GAP
         };
-        let val_w = [lo, hi, *self.value]
-            .into_iter()
-            .map(|v| tracked_width(ui.painter(), style, &fmt(v)))
-            .fold(0.0, f32::max);
-        let width = cap_w + CHEVRON_W + GAP + val_w + GAP + CHEVRON_W;
-        let (rect, mut resp) = ui.allocate_exact_size(vec2(width, metrics::ROW_H), Sense::hover());
+        let val_w = if self.fit {
+            tracked_width(ui.painter(), style, &fmt(*self.value))
+        } else {
+            [lo, hi, *self.value]
+                .into_iter()
+                .map(|v| tracked_width(ui.painter(), style, &fmt(v)))
+                .fold(0.0, f32::max)
+        };
+        // The list mark stays small whatever the chevrons' size.
+        let mark_w = if self.list.is_some() { CHEVRON_W } else { 0.0 };
+        let width = cap_w + chev_w + GAP + val_w + GAP + chev_w + mark_w;
+        let (rect, mut resp) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
 
         let cy = rect.center().y;
         let mut x = rect.left();
@@ -280,33 +401,40 @@ impl Widget for Stepper<'_> {
             );
         }
         x += cap_w;
-        let dec_r = Rect::from_min_size(Pos2::new(x, rect.top()), vec2(CHEVRON_W, metrics::ROW_H));
-        x += CHEVRON_W + GAP;
-        let value_r = Rect::from_min_size(Pos2::new(x, rect.top()), vec2(val_w, metrics::ROW_H));
+        let dec_r = Rect::from_min_size(Pos2::new(x, rect.top()), vec2(chev_w, h));
+        x += chev_w + GAP;
+        let value_r = Rect::from_min_size(Pos2::new(x, rect.top()), vec2(val_w, h));
         x += val_w + GAP;
-        let inc_r = Rect::from_min_size(Pos2::new(x, rect.top()), vec2(CHEVRON_W, metrics::ROW_H));
+        let inc_r = Rect::from_min_size(Pos2::new(x, rect.top()), vec2(chev_w, h));
+        x += chev_w;
+        let mark_r = Rect::from_min_size(Pos2::new(x, rect.top()), vec2(mark_w, h));
 
-        let base = ui.id().with((
-            "zs-stepper",
-            self.id_salt.unwrap_or_else(|| egui::Id::new(self.caption)),
-        ));
+        let salt = self.id_salt.unwrap_or_else(|| egui::Id::new(self.caption));
+        let base = ui.id().with(("zs-stepper", salt));
         let dec = ui.interact(dec_r, base.with("dec"), Sense::click());
         let inc = ui.interact(inc_r, base.with("inc"), Sense::click());
         let value = ui.interact(value_r, base.with("value"), Sense::click());
+        let mark = self
+            .list
+            .map(|_| ui.interact(mark_r, base.with("mark"), Sense::click()));
         let key = base.with("typed");
         let open = entry::is_open(ui.ctx(), key);
         let alt = ui.input(|i| i.modifiers.alt);
         let before = *self.value;
 
-        let chevron = |cell: &Response| {
+        let hot = |cell: &Response| {
             if cell.hovered() {
                 skin.ink
             } else {
                 skin.ink_2()
             }
         };
-        Icon::Left.paint(ui.painter(), dec_r.center(), chevron(&dec));
-        Icon::Right.paint(ui.painter(), inc_r.center(), chevron(&inc));
+        let chevron = self.chevron;
+        Icon::Left.paint_sized(ui.painter(), dec_r.center(), hot(&dec), chevron);
+        Icon::Right.paint_sized(ui.painter(), inc_r.center(), hot(&inc), chevron);
+        if let Some(m) = &mark {
+            Icon::Down.paint(ui.painter(), mark_r.center(), hot(m));
+        }
         if !open {
             let col = if self.accent { skin.accent } else { skin.ink };
             paint_tracked(
@@ -344,10 +472,50 @@ impl Widget for Stepper<'_> {
         if value.double_clicked() && !alt {
             entry::open(ui.ctx(), key, fmt(*self.value));
         }
-        let read = |t: &str| entry::read(t, lo, hi, fmt);
+        let read = |t: &str| match self.parse {
+            Some(parse) => parse(t).map(|v| v.clamp(lo, hi)),
+            None => entry::read(t, lo, hi, fmt),
+        };
         if let Some(v) = entry::show(ui, key, value_r, &read) {
             *self.value = v;
         }
+
+        if let Some(rows) = self.list {
+            let list_id = list_id_of(salt);
+            let mut shown = PopupList::is_open(ui.ctx(), list_id);
+            let toggled = (value.clicked() && !alt && !value.double_clicked())
+                || mark.as_ref().is_some_and(Response::clicked);
+            if toggled {
+                shown = !shown;
+            }
+            // The typed field takes the list's place (a double-click's first click opened it).
+            if entry::is_open(ui.ctx(), key) {
+                shown = false;
+            }
+            if shown {
+                let items: Vec<String> = (lo..=hi).map(fmt).collect();
+                let current = usize::try_from(*self.value - lo).ok();
+                let mut list = PopupList::new(list_id, &items)
+                    .current(current)
+                    .rows(rows)
+                    .row_height(self.list_row_h);
+                if let Some(bounds) = self.list_within {
+                    list = list.within(bounds);
+                }
+                let anchor = if mark_w > 0.0 {
+                    value_r.union(mark_r)
+                } else {
+                    value_r
+                };
+                let shown_list = list.show(ui, anchor);
+                if let Some(k) = shown_list.picked {
+                    *self.value = i32::try_from(k).map_or(hi, |k| lo.saturating_add(k).min(hi));
+                }
+                shown = !shown_list.close;
+            }
+            PopupList::set_open(ui.ctx(), list_id, shown);
+        }
+
         if *self.value != before {
             resp.mark_changed();
         }

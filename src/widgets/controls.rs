@@ -2,7 +2,7 @@ use egui::{
     Align2, CornerRadius, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Widget, vec2,
 };
 
-use crate::{Skin, Type, metrics, text::paint_tracked, text::tracked_width};
+use crate::{Skin, Type, entry, metrics, text::paint_tracked, text::tracked_width};
 
 /// A 9 px line-drawn glyph for a button. The fonts carry none, so they are shapes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +32,13 @@ impl Icon {
 
     /// Paint the icon centred at `c`.
     pub fn paint(self, painter: &egui::Painter, c: Pos2, color: egui::Color32) {
-        let sq = Rect::from_center_size(c, egui::Vec2::splat(Self::SIZE));
+        self.paint_sized(painter, c, color, Self::SIZE);
+    }
+
+    /// Paint the icon centred at `c`, `size` points across instead of [`Icon::SIZE`]: a
+    /// chevron beside a larger value.
+    pub fn paint_sized(self, painter: &egui::Painter, c: Pos2, color: egui::Color32, size: f32) {
+        let sq = Rect::from_center_size(c, egui::Vec2::splat(size));
         match self {
             Self::Dice => {
                 painter.rect_stroke(
@@ -65,7 +71,7 @@ impl Icon {
             }
             Self::Up | Self::Down => {
                 let dir = if self == Self::Up { -1.0 } else { 1.0 };
-                let (w, h) = (Self::SIZE * 0.55, Self::SIZE * 0.4);
+                let (w, h) = (size * 0.55, size * 0.4);
                 // Clockwise winding for egui's anti-aliasing.
                 let mut pts = vec![
                     Pos2::new(c.x - w, c.y - dir * h),
@@ -79,14 +85,14 @@ impl Icon {
             }
             Self::Left | Self::Right => {
                 let dir = if self == Self::Left { -1.0 } else { 1.0 };
-                let (w, h) = (Self::SIZE * 0.25, Self::SIZE * 0.5);
+                let (w, h) = (size * 0.25, size * 0.5);
                 let stroke = Stroke::new(1.3_f32, color);
                 let tip = Pos2::new(c.x + dir * w, c.y);
                 painter.line_segment([Pos2::new(c.x - dir * w, c.y - h), tip], stroke);
                 painter.line_segment([tip, Pos2::new(c.x - dir * w, c.y + h)], stroke);
             }
             Self::Close => {
-                let r = Self::SIZE * 0.5;
+                let r = size * 0.5;
                 let stroke = Stroke::new(1.3_f32, color);
                 painter.line_segment([c + vec2(-r, -r), c + vec2(r, r)], stroke);
                 painter.line_segment([c + vec2(r, -r), c + vec2(-r, r)], stroke);
@@ -211,19 +217,34 @@ impl Widget for Button<'_> {
 pub struct Capsule<'a> {
     on: &'a mut bool,
     text: &'a str,
+    width: Option<f32>,
 }
 
 impl<'a> Capsule<'a> {
     pub fn new(on: &'a mut bool, text: &'a str) -> Self {
-        Self { on, text }
+        Self {
+            on,
+            text,
+            width: None,
+        }
+    }
+    /// Fixed width; otherwise the LED and label plus padding. Give a capsule whose label
+    /// changes (SEQ START / SEQ STOP) the wider label's width, so its neighbours stay put.
+    pub fn width(mut self, w: f32) -> Self {
+        self.width = Some(w);
+        self
+    }
+    /// The width the capsule takes for `text` without [`width`](Self::width).
+    #[must_use]
+    pub fn width_for(ui: &Ui, text: &str) -> f32 {
+        16.0 + metrics::LED + 10.0 + tracked_width(ui.painter(), Type::BUTTON, text) + 18.0
     }
 }
 
 impl Widget for Capsule<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let skin = Skin::current(ui.ctx());
-        let tw = tracked_width(ui.painter(), Type::BUTTON, self.text);
-        let w = 16.0 + metrics::LED + 10.0 + tw + 18.0;
+        let w = self.width.unwrap_or_else(|| Self::width_for(ui, self.text));
         let (rect, mut resp) = ui.allocate_exact_size(vec2(w, metrics::BUTTON_H), Sense::click());
         if resp.clicked() {
             *self.on = !*self.on;
@@ -479,6 +500,198 @@ impl Widget for AmountSlider<'_> {
             skin.ink,
         );
         resp.rect = rect;
+        resp
+    }
+}
+
+/// A thin horizontal slider over an integer range: a 2 px `line_hi` track, an accent fill from
+/// the [`origin`](Self::origin) to the value, and the value written right of the track. With
+/// an origin in the middle it is bipolar (a modulation amount, -99..+99).
+///
+/// A press or drag puts the value under the pointer; wheel ±1; Alt-click resets to
+/// [`default`](Self::default) (else the origin); double-click on the track or the value types
+/// one (the double-click's presses are undone first). Enter sets, Escape cancels.
+///
+/// # Examples
+///
+/// ```
+/// # egui::__run_test_ui(|ui| {
+/// let fmt = |v: i32| format!("{:+}", v - 99);
+/// let mut amount = 99;
+/// ui.add(zerosize_ui::Slider::new(&mut amount, 0..=198).origin(99).format(&fmt));
+/// # });
+/// ```
+#[must_use = "add it with `ui.add(...)`"]
+pub struct Slider<'a> {
+    value: &'a mut i32,
+    range: std::ops::RangeInclusive<i32>,
+    origin: Option<i32>,
+    default: Option<i32>,
+    track: f32,
+    readout: f32,
+    format: Option<&'a dyn Fn(i32) -> String>,
+    parse: Option<entry::Reader<'a>>,
+    id_salt: Option<egui::Id>,
+}
+
+impl<'a> Slider<'a> {
+    /// Default track length.
+    pub const TRACK: f32 = 110.0;
+    /// Default width of the value cell right of the track.
+    pub const READOUT: f32 = 58.0;
+    /// Height the slider takes.
+    pub const HEIGHT: f32 = 28.0;
+    /// Gap between the track and the value cell.
+    pub const GAP: f32 = 6.0;
+
+    pub fn new(value: &'a mut i32, range: std::ops::RangeInclusive<i32>) -> Self {
+        Self {
+            value,
+            range,
+            origin: None,
+            default: None,
+            track: Self::TRACK,
+            readout: Self::READOUT,
+            format: None,
+            parse: None,
+            id_salt: None,
+        }
+    }
+    /// Where the fill starts: the middle value of a bipolar amount. Defaults to the range
+    /// start.
+    pub fn origin(mut self, v: i32) -> Self {
+        self.origin = Some(v);
+        self
+    }
+    /// The value Alt-click restores. Defaults to the origin.
+    pub fn default(mut self, v: i32) -> Self {
+        self.default = Some(v);
+        self
+    }
+    /// Track length in points (default [`TRACK`](Self::TRACK)).
+    pub fn track(mut self, w: f32) -> Self {
+        self.track = w;
+        self
+    }
+    /// Width of the value cell right of the track (default [`READOUT`](Self::READOUT));
+    /// 0 leaves the value out.
+    pub fn readout(mut self, w: f32) -> Self {
+        self.readout = w;
+        self
+    }
+    /// How a value is shown and typed back.
+    pub fn format(mut self, f: &'a dyn Fn(i32) -> String) -> Self {
+        self.format = Some(f);
+        self
+    }
+    /// Read typed text with `parse` instead of [`entry::read`](crate::entry::read) over the
+    /// formatted values. The value it returns is clamped to the range.
+    pub fn parse(mut self, parse: entry::Reader<'a>) -> Self {
+        self.parse = Some(parse);
+        self
+    }
+    /// Tell sliders apart (a row index, a parameter number).
+    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
+        self.id_salt = Some(egui::Id::new(salt));
+        self
+    }
+}
+
+impl Widget for Slider<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let skin = Skin::current(ui.ctx());
+        let (lo, hi) = (*self.range.start(), *self.range.end());
+        let span = (hi - lo).max(1);
+        let cell = if self.readout > 0.0 {
+            Self::GAP + self.readout
+        } else {
+            0.0
+        };
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(self.track + cell, Self::HEIGHT), Sense::hover());
+        let y = rect.center().y;
+        let track = Rect::from_min_size(Pos2::new(rect.left(), y - 1.0), vec2(self.track, 2.0));
+        let base = ui
+            .id()
+            .with(("zs-slider", self.id_salt.unwrap_or(egui::Id::NULL)));
+        let mut resp = ui.interact(
+            track.expand2(vec2(4.0, 10.0)),
+            base,
+            Sense::click_and_drag(),
+        );
+        let value_r = Rect::from_min_max(
+            Pos2::new(track.right() + Self::GAP, rect.top()),
+            rect.right_bottom(),
+        );
+        let value_resp =
+            (cell > 0.0).then(|| ui.interact(value_r, base.with("value"), Sense::click()));
+        let key = base.with("typed");
+        let plain = |v: i32| v.to_string();
+        let fmt: &dyn Fn(i32) -> String = self.format.unwrap_or(&plain);
+        let origin = self.origin.unwrap_or(lo).clamp(lo, hi);
+        let before = *self.value;
+        let alt = ui.input(|i| i.modifiers.alt);
+
+        let restore = entry::before_press(ui, &resp, *self.value);
+        if let Some(b) = restore {
+            *self.value = b;
+        } else if resp.clicked() && alt {
+            *self.value = self.default.unwrap_or(origin).clamp(lo, hi);
+        } else if !entry::is_open(ui.ctx(), key) {
+            if (resp.dragged() || resp.clicked())
+                && let Some(p) = resp.interact_pointer_pos()
+            {
+                let f = ((p.x - track.left()) / track.width()).clamp(0.0, 1.0);
+                *self.value = lo + (f * span as f32).round() as i32;
+            }
+            if resp.hovered() {
+                let scroll = ui.input_mut(|i| {
+                    i.smooth_scroll_delta.y = 0.0;
+                    i.raw_scroll_delta.y
+                });
+                if scroll.abs() > 0.5 {
+                    *self.value = (*self.value + if scroll > 0.0 { 1 } else { -1 }).clamp(lo, hi);
+                }
+            }
+        }
+        let typing = restore.is_some() || value_resp.as_ref().is_some_and(Response::double_clicked);
+        if typing && !alt {
+            entry::open(ui.ctx(), key, fmt(*self.value));
+        }
+        let read = |t: &str| match self.parse {
+            Some(parse) => parse(t).map(|v| v.clamp(lo, hi)),
+            None => entry::read(t, lo, hi, fmt),
+        };
+        let field = if cell > 0.0 { value_r } else { track };
+        if let Some(v) = entry::show(ui, key, field, &read) {
+            *self.value = v;
+        }
+        if *self.value != before {
+            resp.mark_changed();
+        }
+
+        let v = (*self.value).clamp(lo, hi);
+        let x_of = |v: i32| track.left() + (v - lo) as f32 / span as f32 * track.width();
+        let p = ui.painter();
+        p.rect_filled(track, 0.0, skin.line_hi());
+        let (a, b) = (x_of(origin), x_of(v));
+        p.rect_filled(
+            Rect::from_x_y_ranges(a.min(b)..=a.max(b), track.y_range()),
+            0.0,
+            skin.accent,
+        );
+        if cell > 0.0 && !entry::is_open(ui.ctx(), key) {
+            paint_tracked(
+                p,
+                Pos2::new(value_r.right() - 4.0, y),
+                Align2::RIGHT_CENTER,
+                &fmt(v),
+                Type::VALUE_SM,
+                skin.ink,
+            );
+        }
+        resp.rect = rect;
+        resp.widget_info(|| egui::WidgetInfo::slider(true, f64::from(v), ""));
         resp
     }
 }

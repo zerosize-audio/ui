@@ -94,8 +94,10 @@ pub struct Knob<'a> {
     signed: bool,
     origin: Option<i32>,
     format: Option<&'a dyn Fn(i32) -> String>,
+    parse: Option<entry::Reader<'a>>,
     id_salt: Option<egui::Id>,
     entry_at: Option<egui::Rect>,
+    overrange: bool,
 }
 
 impl<'a> Knob<'a> {
@@ -112,8 +114,10 @@ impl<'a> Knob<'a> {
             signed: false,
             origin: None,
             format: None,
+            parse: None,
             id_salt: None,
             entry_at: None,
+            overrange: false,
         }
     }
     /// Caption under the ring (upper case).
@@ -159,6 +163,20 @@ impl<'a> Knob<'a> {
     /// Show the value as text (a note name, a unit). Typed entry reads it back.
     pub fn format(mut self, f: &'a dyn Fn(i32) -> String) -> Self {
         self.format = Some(f);
+        self
+    }
+    /// Read typed text with `parse` instead of [`entry::read`] over the formatted values: a
+    /// plugin's own reader, so typing reads as its parameters read everywhere else. `None`
+    /// from it keeps the field open, in danger. The value it returns is clamped to the range.
+    pub fn parse(mut self, parse: entry::Reader<'a>) -> Self {
+        self.parse = Some(parse);
+        self
+    }
+    /// Show a value outside the range as it is (a stored program may hold one) instead of
+    /// clamping it: the number reads the value, the ring stops at its end. Any edit brings
+    /// the value back into the range.
+    pub fn overrange(mut self, on: bool) -> Self {
+        self.overrange = on;
         self
     }
     /// Disambiguate knobs that share a label.
@@ -315,7 +333,10 @@ impl Knob<'_> {
         if resp.double_clicked() && !alt && typable {
             entry::open(ui.ctx(), key, fmt(*self.value));
         }
-        let read = |t: &str| entry::read(t, lo, hi, fmt);
+        let read = |t: &str| match self.parse {
+            Some(parse) => parse(t).map(|v| v.clamp(lo, hi)),
+            None => entry::read(t, lo, hi, fmt),
+        };
         let field = self
             .entry_at
             .unwrap_or_else(|| egui::Rect::from_center_size(center, vec2(dia * 0.8, 30.0)));
@@ -327,11 +348,14 @@ impl Knob<'_> {
         }
 
         let v = (*self.value).clamp(lo, hi);
+        // The number and the stored comparison read the value itself when it may stand
+        // outside the range; the ring stops at the range's end.
+        let shown = if self.overrange { *self.value } else { v };
         let f = (v - lo) as f32 / span;
         let origin = self
             .origin
             .map_or(0.0, |o| (o.clamp(lo, hi) - lo) as f32 / span);
-        let hot = resp.dragged() || self.stored.is_some_and(|s| s != v);
+        let hot = resp.dragged() || self.stored.is_some_and(|s| s != shown);
         let track = if resp.hovered() {
             skin.ink_3()
         } else {
@@ -344,7 +368,7 @@ impl Knob<'_> {
         if let Some(style) = self.size.value_type()
             && !entry::is_open(ui.ctx(), key)
         {
-            let t = fmt(v);
+            let t = fmt(shown);
             let n = t.chars().count() as f32;
             let size = style.size.min(dia * 0.62 / (n * 0.6));
             paint_tracked(
@@ -386,7 +410,7 @@ impl Knob<'_> {
         }
         // Report the whole widget (slot line, ring, caption), not just the ring's hit area.
         resp.rect = rect;
-        resp.widget_info(|| egui::WidgetInfo::slider(true, f64::from(v), self.label));
+        resp.widget_info(|| egui::WidgetInfo::slider(true, f64::from(shown), self.label));
         resp
     }
 }

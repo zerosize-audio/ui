@@ -9,10 +9,11 @@ mod support;
 
 use egui::{Color32, Pos2, Rect, UiBuilder, vec2};
 use zerosize_ui::{
-    AmountSlider, Backdrop, Bar, Button, Capsule, Header, Icon, Key, Knob, KnobSize, KnobStyle,
-    Label, LevelMeter, Mark, Node, NodeGraph, NodeLayout, NodeState, Numeral, Pad, PadState, Peaks,
-    Popover, Readout, Scanlines, Segment, Skin, SliceRow, Stepper, Switch, TabBar, Waveform,
-    metrics, nav_switch, patch_stepper, signal_chain,
+    AmountSlider, Backdrop, Bar, Button, Capsule, Envelope, Field, Header, Icon, Key, Knob,
+    KnobSize, KnobStyle, Label, LevelMeter, Mark, Node, NodeGraph, NodeLayout, NodeState, Numeral,
+    Pad, PadState, Peaks, Popover, Readout, Scanlines, Segment, SignalChain, Skin, SliceRow,
+    Slider, StepBar, Stepper, Switch, TabBar, TableRow, Waveform, metrics, nav_switch,
+    patch_stepper, signal_chain,
 };
 
 /// Editor state a plugin would keep in its params and editor struct.
@@ -37,6 +38,11 @@ struct State {
     adsr: [i32; 4],
     level: i32,
     pan: i32,
+    wave: i32,
+    mods: [i32; 4],
+    steps: [i32; 16],
+    seq: bool,
+    folder: String,
 }
 
 impl Default for State {
@@ -61,6 +67,13 @@ impl Default for State {
             adsr: [14, 62, 94, 52],
             level: 100,
             pan: 18,
+            wave: 2,
+            mods: [140, 99, 60, 120],
+            steps: [
+                80, 40, 60, 102, 90, 30, 50, 70, 100, 20, 102, 60, 85, 45, 65, 101,
+            ],
+            seq: false,
+            folder: String::new(),
             peaks: Peaks::from_samples(
                 &(0..48_000)
                     .map(|i| {
@@ -749,6 +762,224 @@ fn edit(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
     });
 }
 
+const WAVES: [&str; 16] = [
+    "SAW",
+    "TRIANGLE",
+    "SAW-TRI",
+    "PULSE",
+    "SQUARE",
+    "SINE",
+    "NOISE",
+    "SAW 2",
+    "SAW 3",
+    "TRIANGLE 2",
+    "SYNC",
+    "FORMANT",
+    "BELL",
+    "ORGAN",
+    "VOX",
+    "DIGITAL",
+];
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "a whole page, top to bottom, as a reference layout"
+)]
+/// A synth editor's parts: a stepper with its list open, a signal chain with oscillators on
+/// the left, a delayed envelope, bipolar modulation sliders, sequencer steps, a program row
+/// with a description, a field with a hint and a scaled meter.
+fn synth(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
+    let _ = zerosize_ui::faceplate_with(ui, 2, layers);
+    let screen = ui.max_rect();
+    let skin = Skin::current(ui.ctx());
+    Stepper::set_list_open(ui.ctx(), "wave", true);
+    at(
+        ui,
+        Rect::from_min_size(Pos2::ZERO, vec2(metrics::CANVAS_W, metrics::HEADER_H)),
+        |ui| {
+            let _ = Header::new("BLUEBOX")
+                .status("OS FILES MISSING")
+                .status_color(skin.accent)
+                .show(
+                    ui,
+                    |ui| {
+                        let wave = |v: i32| WAVES[v as usize].to_owned();
+                        ui.add(
+                            Stepper::new(&mut s.wave, 0..=15)
+                                .caption("OSC 1")
+                                .format(&wave)
+                                .list(6)
+                                .id_salt("wave"),
+                        );
+                    },
+                    |ui| {
+                        let w = Capsule::width_for(ui, "SEQ START")
+                            .max(Capsule::width_for(ui, "SEQ STOP"));
+                        let text = if s.seq { "SEQ STOP" } else { "SEQ START" };
+                        ui.add(Capsule::new(&mut s.seq, text).width(w));
+                    },
+                );
+        },
+    );
+    let content = metrics::content_rect(screen);
+    let left = content.left();
+    at(
+        ui,
+        Rect::from_min_max(
+            Pos2::new(left, content.top() + 20.0),
+            Pos2::new(content.right(), content.top() + 200.0),
+        ),
+        |ui| {
+            let names = ["OSC 1", "OSC 2", "OSC 3", "OSC 4"];
+            let details = ["SAW · 60", "PULSE · 40", "SINE · 0", "NOISE · 10"];
+            let oscs: Vec<Node<'_>> = names
+                .iter()
+                .zip(details)
+                .enumerate()
+                .map(|(i, (n, d))| {
+                    Node::new(n).detail(d).state(if i == 2 {
+                        NodeState::Off
+                    } else {
+                        NodeState::On
+                    })
+                })
+                .collect();
+            let chain = [
+                ("FILTER", "LP 24 · 2.1K"),
+                ("VCA", "ENV 2"),
+                ("FX", "DELAY"),
+                ("OUT", "-6 DB"),
+            ]
+            .map(|(n, d)| Node::new(n).detail(d));
+            let _ = SignalChain::new(&chain)
+                .sources(&oscs, 2)
+                .spacing(150.0)
+                .show(ui);
+        },
+    );
+    at(
+        ui,
+        Rect::from_min_size(Pos2::new(left, content.top() + 220.0), vec2(520.0, 170.0)),
+        |ui| {
+            ui.add(Label::caption("ENV 1  ·  DADSR"));
+            ui.add_space(10.0);
+            ui.add(
+                Envelope::new(30, 40, 60, 50)
+                    .delay(20)
+                    .proportional(30)
+                    .sustain_max(100)
+                    .baseline(true)
+                    .size(520.0, 130.0),
+            );
+        },
+    );
+    at(
+        ui,
+        Rect::from_min_size(Pos2::new(640.0, content.top() + 220.0), vec2(560.0, 170.0)),
+        |ui| {
+            let fmt = |v: i32| format!("{:+}", v - 99);
+            let rows = [
+                "LFO 1 → PITCH",
+                "ENV 2 → CUTOFF",
+                "MOD WHL → LFO 1",
+                "VEL → AMP",
+            ];
+            for (i, (name, v)) in rows.iter().zip(s.mods.iter_mut()).enumerate() {
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        vec2(220.0, Slider::HEIGHT),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_width(220.0);
+                            ui.add(Label::caption(name));
+                        },
+                    );
+                    ui.add(
+                        Slider::new(v, 0..=198)
+                            .origin(99)
+                            .format(&fmt)
+                            .track(220.0)
+                            .id_salt(i),
+                    );
+                });
+            }
+        },
+    );
+    at(
+        ui,
+        Rect::from_min_size(Pos2::new(left, content.top() + 420.0), vec2(1200.0, 220.0)),
+        |ui| {
+            const WORDS: [(i32, &str); 1] = [(101, "RST")];
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                let stored = [
+                    80, 40, 60, 102, 90, 30, 50, 70, 100, 20, 102, 60, 85, 45, 30, 101,
+                ];
+                for (i, v) in s.steps.iter_mut().enumerate() {
+                    let n = (i + 1).to_string();
+                    ui.add(
+                        StepBar::new(v, 0..=100)
+                            .size(63.0, 150.0)
+                            .number(&n)
+                            .stored(stored[i])
+                            .label(&WORDS)
+                            .rest(102, "OFF")
+                            .id_salt(i),
+                    );
+                }
+            });
+        },
+    );
+    at(
+        ui,
+        Rect::from_min_size(Pos2::new(left, content.top() + 640.0), vec2(560.0, 100.0)),
+        |ui| {
+            let cols: &[(&str, f32)] = &[("#", 0.0), ("NAME", 56.0)];
+            let _ = TableRow::new("001", &["GLASS PAD"], cols)
+                .height(46.0)
+                .detail("SLOW ATTACK · CHORUS")
+                .selected(true)
+                .show(ui);
+            let _ = TableRow::new("002", &["SYNC LEAD"], cols)
+                .height(46.0)
+                .detail("MONO · GLIDE")
+                .show(ui);
+        },
+    );
+    at(
+        ui,
+        Rect::from_min_size(Pos2::new(640.0, content.top() + 644.0), vec2(560.0, 100.0)),
+        |ui| {
+            const TICKS: [f32; 6] = [-60.0, -40.0, -24.0, -12.0, -6.0, 0.0];
+            ui.add(
+                Field::editable(&mut s.folder)
+                    .hint("FOLDER WITH THE OS FILES")
+                    .width(560.0)
+                    .height(metrics::BUTTON_H),
+            );
+            ui.add_space(18.0);
+            ui.add(
+                LevelMeter::new(-9.0)
+                    .width(560.0)
+                    .scale(|db| ((db.clamp(-60.0, 0.0) + 60.0) / 60.0).powf(1.6))
+                    .peak(-4.0)
+                    .hot(-6.0)
+                    .thickness(4.0)
+                    .ticks(&TICKS),
+            );
+        },
+    );
+    at(ui, zerosize_ui::Chrome::Frame.tabbar(screen), |ui| {
+        let mut tab = 2;
+        ui.add(TabBar::new(
+            &mut tab,
+            &[
+                "HOME", "OSC", "SYNTH", "MOD", "SEQ", "FX", "PROGRAMS", "SETUP",
+            ],
+        ));
+    });
+}
+
 /// A page: draws into the editor's root `Ui` with the state and backdrop layers.
 type Page = fn(&mut egui::Ui, &mut State, &mut [&mut dyn Backdrop]);
 
@@ -789,7 +1020,7 @@ fn main() {
         field: 0.0705,
         well: 0.0132,
     });
-    let shots: [(&str, Skin, Page, bool); 9] = [
+    let shots: [(&str, Skin, Page, bool); 10] = [
         ("home-studio", Skin::STUDIO, home, false),
         ("home-blueprint", Skin::BLUEPRINT, home, true),
         ("home-silver", Skin::SILVER, home, false),
@@ -799,6 +1030,7 @@ fn main() {
         ("bank-studio", Skin::STUDIO, bank, false),
         ("edit-studio", Skin::STUDIO, edit, false),
         ("edit-vxt", vxt, edit, false),
+        ("synth-blueprint", Skin::BLUEPRINT, synth, true),
     ];
     for (name, skin, page, scanlines) in shots {
         let path = dir.join(format!("{name}.png"));
