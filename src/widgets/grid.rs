@@ -185,7 +185,8 @@ impl<'a> StepGrid<'a> {
         } else if resp.is_pointer_button_down_on()
             && !alt
             && ui.input(|i| i.pointer.primary_pressed())
-            && let Some(cell) = at(pos)
+            && let Some(origin) = ui.input(|i| i.pointer.press_origin())
+            && let Some(cell) = at(Some(origin))
         {
             events.push(GridEvent::Press {
                 row: cell.0,
@@ -195,15 +196,15 @@ impl<'a> StepGrid<'a> {
                 d.insert_temp(
                     stroke_key,
                     PaintStroke {
-                        last: pos.unwrap_or_default(),
+                        last: origin,
                         visited: vec![cell],
                     },
                 );
             });
         }
-        if !down {
-            ctx.data_mut(|d| d.remove::<PaintStroke>(stroke_key));
-        } else if let Some(p) = pos
+        // Walk the path up to the pointer, also on the release frame, so the last segment of
+        // a fast stroke is reported; the stroke ends with the release.
+        if let Some(p) = pos
             && let Some(mut stroke) = ctx.data(|d| d.get_temp::<PaintStroke>(stroke_key))
         {
             let d = p - stroke.last;
@@ -222,6 +223,9 @@ impl<'a> StepGrid<'a> {
             }
             stroke.last = p;
             ctx.data_mut(|m| m.insert_temp(stroke_key, stroke));
+        }
+        if !down {
+            ctx.data_mut(|d| d.remove::<PaintStroke>(stroke_key));
         }
 
         if resp.double_clicked()

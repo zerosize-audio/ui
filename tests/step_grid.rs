@@ -230,6 +230,94 @@ fn paint_reports_each_cell_once() {
 }
 
 #[test]
+fn stroke_reports_the_last_segment_on_the_release_frame() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    let a = centre(0, 0);
+    run(
+        &mut s,
+        vec![Event::PointerMoved(a)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(
+        &mut s,
+        vec![press(a, true, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    // The move and the release arrive in one frame.
+    let b = centre(0, 3);
+    run(
+        &mut s,
+        vec![Event::PointerMoved(b), press(b, false, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    assert_eq!(
+        out,
+        vec![
+            GridEvent::Press { row: 0, col: 0 },
+            GridEvent::Paint { row: 0, col: 1 },
+            GridEvent::Paint { row: 0, col: 2 },
+            GridEvent::Paint { row: 0, col: 3 },
+        ]
+    );
+}
+
+#[test]
+fn press_reports_where_it_went_down_not_where_the_move_ended() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    run(
+        &mut s,
+        vec![Event::PointerMoved(centre(2, 1))],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(&mut s, vec![], Modifiers::NONE, &mut out, &mut hov);
+    // Press at (2,1), then the pointer moves on to (2,2), all in one frame: the press is where
+    // it went down, and the move from there is the stroke's first segment.
+    run(
+        &mut s,
+        vec![
+            press(centre(2, 1), true, Modifiers::NONE),
+            Event::PointerMoved(centre(2, 2)),
+        ],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(
+        &mut s,
+        vec![Event::PointerMoved(centre(2, 4))],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(
+        &mut s,
+        vec![press(centre(2, 4), false, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    assert_eq!(
+        out,
+        vec![
+            GridEvent::Press { row: 2, col: 1 },
+            GridEvent::Paint { row: 2, col: 2 },
+            GridEvent::Paint { row: 2, col: 3 },
+            GridEvent::Paint { row: 2, col: 4 },
+        ]
+    );
+}
+
+#[test]
 fn alt_click_resets_and_does_not_press() {
     let mut s = Screen::new();
     let (mut out, mut hov) = (vec![], None);
