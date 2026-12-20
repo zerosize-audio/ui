@@ -486,6 +486,7 @@ fn a_click_in_the_open_field_does_not_press() {
             &mut hov,
         );
     }
+    run(&mut s, vec![], Modifiers::NONE, &mut out, &mut hov);
     assert_eq!(
         zerosize_ui::entry::open_text(&s.ctx).as_deref(),
         Some("128")
@@ -616,12 +617,12 @@ fn double_click_opens_the_field_and_types() {
         2,
         "both presses of the double-click: {out:?}"
     );
+    s.idle(|ui| grid(ui, &mut out, &mut hov));
     assert_eq!(
         zerosize_ui::entry::open_text(&s.ctx).as_deref(),
         Some("128"),
         "the field opens with the cell's text"
     );
-    s.idle(|ui| grid(ui, &mut out, &mut hov));
     run(
         &mut s,
         vec![Event::Text("64".into())],
@@ -703,4 +704,36 @@ fn number_field_reads_typed_text_with_parse() {
     s.frame(vec![key(Key::Enter)], Modifiers::NONE, &mut draw);
     s.idle(&mut draw);
     assert_eq!(note, 60);
+}
+
+#[test]
+fn the_field_opens_with_the_text_after_the_frames_edits() {
+    let mut s = Screen::new();
+    let text = std::cell::RefCell::new("old".to_owned());
+    let frame = |s: &mut Screen, events: Vec<Event>| {
+        s.frame(events, Modifiers::NONE, |ui| {
+            let cell = |_: usize, _: usize| Cell::Empty;
+            let read = |_: usize, _: usize| text.borrow().clone();
+            StepGrid::new(4, 8, &cell).text(&read).show_at(ui, area());
+        });
+    };
+    let p = centre(1, 1);
+    frame(&mut s, vec![Event::PointerMoved(p)]);
+    frame(&mut s, vec![press(p, true, Modifiers::NONE)]);
+    frame(&mut s, vec![press(p, false, Modifiers::NONE)]);
+    // The second press and release arrive in one frame; the host then applies its edit.
+    frame(
+        &mut s,
+        vec![
+            press(p, true, Modifiers::NONE),
+            press(p, false, Modifiers::NONE),
+        ],
+    );
+    *text.borrow_mut() = "new".to_owned();
+    frame(&mut s, vec![]);
+    assert_eq!(
+        zerosize_ui::entry::open_text(&s.ctx).as_deref(),
+        Some("new"),
+        "the field shows the text as the host edited it"
+    );
 }

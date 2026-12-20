@@ -126,7 +126,7 @@ Both keep the scale within 0.6–2.5× of the design. A plugin with its own rang
 | `table_header`, `TableRow` | sample lists: selection, playing mark, reorder arrows; `detail` puts a second line under the first cell (a program's description), `height` and `style` for denser lists |
 | `nav_switch` | page name + setup gear in one box |
 | `Bar`, `spinner`, `Link`, `note` | capacity bars, busy arc, accent links, small mono hints |
-| `Numeral` | big unboxed value that is itself the control (ATTACK 14): knob gestures; `style` for a text style of its own (a note name in a table row), used as given |
+| `Numeral` | big unboxed value that is itself the control (ATTACK 14): knob gestures; `style` for a text style of its own (a note name in a table row), used as given; `parse` reads typed text (a note name) |
 | `Stepper` | `CAPTION ‹ value ›` in a header row: chevrons, wheel, typing, Alt-click reset; `list(rows)` adds a ▾ mark and a click on the value opens every value in a `PopupList`; `parse`, `style`, `chevron_size`, `height`, `fit_value` for steppers inside a page |
 | `PopupList` | the values of a choice in columns under the value that opened it: current in accent on a lifted cell, click picks, Escape or a click outside closes |
 | `Slider` | bipolar amount on a 2 px track, accent from the origin to the value, value cell on the right (modulation amounts) |

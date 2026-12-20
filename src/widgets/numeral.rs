@@ -43,6 +43,7 @@ pub struct Numeral<'a> {
     size: f32,
     style: Option<Type>,
     format: Option<&'a dyn Fn(i32) -> String>,
+    parse: Option<entry::Reader<'a>>,
     id_salt: Option<egui::Id>,
 }
 
@@ -57,6 +58,7 @@ impl<'a> Numeral<'a> {
             size: Self::SIZE,
             style: None,
             format: None,
+            parse: None,
             id_salt: None,
         }
     }
@@ -87,6 +89,13 @@ impl<'a> Numeral<'a> {
     /// How a value is shown and typed back.
     pub fn format(mut self, f: &'a dyn Fn(i32) -> String) -> Self {
         self.format = Some(f);
+        self
+    }
+    /// Read typed text with `parse` instead of [`entry::read`] over the formatted values: a
+    /// plugin's own reader (units, note names, aliases). `None` from it keeps the field open,
+    /// in danger. The value it returns is clamped to the range.
+    pub fn parse(mut self, parse: entry::Reader<'a>) -> Self {
+        self.parse = Some(parse);
         self
     }
     /// Tell two numerals with the same value apart.
@@ -164,7 +173,10 @@ impl Widget for Numeral<'_> {
         if resp.double_clicked() && !alt {
             entry::open(ui.ctx(), key, fmt(*self.value));
         }
-        let read = |t: &str| entry::read(t, lo, hi, fmt);
+        let read = |t: &str| match self.parse {
+            Some(parse) => parse(t).map(|v| v.clamp(lo, hi)),
+            None => entry::read(t, lo, hi, fmt),
+        };
         let text_rect = Rect::from_min_size(
             rect.min,
             vec2(

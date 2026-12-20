@@ -42,7 +42,8 @@ pub enum GridEvent {
     /// Held after a press: each further cell the pointer path crosses, once per stroke, in
     /// path order.
     Paint { row: usize, col: usize },
-    /// One wheel notch over a cell: `+1` up, `-1` down.
+    /// The wheel over a cell, once per frame it turned: `+1` up, `-1` down, however far it
+    /// turned (as [`Knob`](crate::Knob) steps).
     Scroll { row: usize, col: usize, delta: i32 },
     /// Alt-click.
     Reset { row: usize, col: usize },
@@ -169,7 +170,17 @@ impl<'a> StepGrid<'a> {
         let hovered = if resp.hovered() { at(pos) } else { None };
         let stroke_key = id.with("stroke");
         let typed_key = id.with("typed-cell");
+        let pending_key = id.with("pending-open");
         let mut events = Vec::new();
+
+        // A double-click opens its field one frame later: the host applies this frame's
+        // events (the second press restores the cell) after the grid has been shown, so the
+        // text read now would be stale.
+        if let Some((r, c)) = ctx.data_mut(|d| d.remove_temp::<(usize, usize)>(pending_key)) {
+            let text = self.text.map_or_else(String::new, |f| f(r, c));
+            entry::open(&ctx, typed_field(id, r, c), text);
+            ctx.data_mut(|d| d.insert_temp(typed_key, (r, c)));
+        }
 
         // The cell whose field is open, if it still is.
         let typed = ctx
@@ -262,9 +273,8 @@ impl<'a> StepGrid<'a> {
             && pos.is_some_and(&free)
             && let Some((r, c)) = at(pos)
         {
-            let text = self.text.map_or_else(String::new, |f| f(r, c));
-            entry::open(&ctx, typed_field(id, r, c), text);
-            ctx.data_mut(|d| d.insert_temp(typed_key, (r, c)));
+            ctx.data_mut(|d| d.insert_temp(pending_key, (r, c)));
+            ctx.request_repaint();
         }
 
         // The wheel steps the hovered cell; the smoothed scroll is swallowed so no parent moves.
@@ -311,7 +321,7 @@ impl<'a> StepGrid<'a> {
             for c in 0..cols {
                 let cell = cell_rect(rect, rows, cols, r, c);
                 let past = self.end.is_some_and(|e| c >= e);
-                let hot = hovered == Some((r, c)) || typing == Some((r, c));
+                let hot = is_hot((r, c), hovered, typing);
                 let reach = if c > 0 { TIE_REACH } else { 0.0 };
                 let fade = if past { PAST_END } else { 1.0 };
                 draw_cell(p, &skin, cell, (self.cell)(r, c), hot, reach, fade);
@@ -351,6 +361,19 @@ impl<'a> StepGrid<'a> {
             events,
             hovered,
         }
+    }
+}
+
+/// Whether `cell` is drawn in accent: the typed cell while a field is open (no other cell
+/// takes the hover accent then), else the hovered one.
+fn is_hot(
+    cell: (usize, usize),
+    hovered: Option<(usize, usize)>,
+    typing: Option<(usize, usize)>,
+) -> bool {
+    match typing {
+        Some(t) => t == cell,
+        None => hovered == Some(cell),
     }
 }
 
@@ -426,5 +449,27 @@ fn draw_cell(p: &Painter, skin: &Skin, cell: Rect, kind: Cell, hot: bool, reach:
                 StrokeKind::Inside,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_hot;
+
+    #[test]
+    fn only_the_typed_cell_is_accent_while_typing() {
+        assert!(
+            is_hot((1, 1), Some((1, 1)), None),
+            "hover accents without a field"
+        );
+        assert!(
+            is_hot((1, 1), None, Some((1, 1))),
+            "the typed cell is accent"
+        );
+        assert!(
+            !is_hot((2, 2), Some((2, 2)), Some((1, 1))),
+            "no hover accent on another cell"
+        );
+        assert!(!is_hot((1, 1), None, None));
     }
 }

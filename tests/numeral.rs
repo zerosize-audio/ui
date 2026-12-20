@@ -338,3 +338,47 @@ fn a_style_sets_the_text_style() {
         default.width()
     );
 }
+
+/// A note name for `v`: `C4` is 60.
+fn note(v: i32) -> String {
+    const N: [&str; 12] = [
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+    ];
+    format!("{}{}", N[v.rem_euclid(12) as usize], v / 12 - 1)
+}
+
+fn type_into_note_numeral(parse: Option<zerosize_ui::entry::Reader<'_>>) -> i32 {
+    let mut s = Screen::new();
+    let (mut v, mut rect) = (10, Rect::NOTHING);
+    let fmt = note;
+    let draw = |ui: &mut egui::Ui, v: &mut i32, rect: &mut Rect| {
+        let mut n = Numeral::new(v, 0..=127).format(&fmt);
+        if let Some(p) = parse {
+            n = n.parse(p);
+        }
+        *rect = ui.add(n).rect;
+    };
+    s.idle(|ui| draw(ui, &mut v, &mut rect));
+    let c = rect.center();
+    double_click(&mut s, c, |ui| draw(ui, &mut v, &mut rect));
+    s.idle(|ui| draw(ui, &mut v, &mut rect));
+    s.frame(vec![Event::Text("60".into())], Modifiers::NONE, |ui| {
+        draw(ui, &mut v, &mut rect);
+    });
+    s.frame(vec![enter()], Modifiers::NONE, |ui| {
+        draw(ui, &mut v, &mut rect);
+    });
+    s.idle(|ui| draw(ui, &mut v, &mut rect));
+    v
+}
+
+#[test]
+fn a_numeral_reads_typed_text_with_its_parse() {
+    let parse = |t: &str| t.trim().parse::<i32>().ok();
+    assert_eq!(type_into_note_numeral(Some(&parse)), 60, "parse reads 60");
+    assert_eq!(
+        Some(type_into_note_numeral(None)),
+        zerosize_ui::entry::read("60", 0, 127, &note),
+        "without parse the formatted values read the text, as before"
+    );
+}
