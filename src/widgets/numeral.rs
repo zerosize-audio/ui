@@ -41,6 +41,7 @@ pub struct Numeral<'a> {
     default: Option<i32>,
     stored: Option<i32>,
     size: f32,
+    style: Option<Type>,
     format: Option<&'a dyn Fn(i32) -> String>,
     id_salt: Option<egui::Id>,
 }
@@ -54,15 +55,23 @@ impl<'a> Numeral<'a> {
             default: None,
             stored: None,
             size: Self::SIZE,
+            style: None,
             format: None,
             id_salt: None,
         }
     }
     /// Default font size: 96 pt mono.
     pub const SIZE: f32 = 96.0;
-    /// Font size in points.
+    /// Font size in points. Ignored once [`style`](Self::style) is set.
     pub fn size(mut self, size: f32) -> Self {
         self.size = size;
+        self
+    }
+    /// The text style, used as given: its size and tracking, and [`size`](Self::size) then has
+    /// no effect (the height follows the style's size). Defaults to [`Type::PATCH_NUMBER`] at `size`, whose tracking suits
+    /// a 128 pt numeral only; a small one (a note name in a table row) wants its own style.
+    pub fn style(mut self, style: Type) -> Self {
+        self.style = Some(style);
         self
     }
     /// The value Alt-click restores.
@@ -93,12 +102,14 @@ impl Widget for Numeral<'_> {
         let (lo, hi) = (*self.range.start(), *self.range.end());
         let plain = |v: i32| v.to_string();
         let fmt: &dyn Fn(i32) -> String = self.format.unwrap_or(&plain);
-        let style = Type::PATCH_NUMBER.sized(self.size);
+        let style = self
+            .style
+            .unwrap_or_else(|| Type::PATCH_NUMBER.sized(self.size));
         let text_w = [lo, hi, *self.value]
             .into_iter()
             .map(|v| tracked_width(ui.painter(), style, &fmt(v)))
             .fold(0.0, f32::max);
-        let (rect, _) = ui.allocate_exact_size(vec2(text_w, self.size), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(text_w, style.size), Sense::hover());
         let id = ui
             .id()
             .with(("zs-numeral", self.id_salt.unwrap_or(egui::Id::NULL)));
@@ -158,7 +169,7 @@ impl Widget for Numeral<'_> {
             rect.min,
             vec2(
                 tracked_width(ui.painter(), style, &fmt(*self.value)),
-                self.size,
+                style.size,
             ),
         );
         if let Some(v) = entry::show(ui, key, text_rect, &read) {

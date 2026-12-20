@@ -2,7 +2,7 @@
 //! the stepper do.
 
 use egui::{Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
-use zerosize_ui::{Numeral, Skin, Stepper};
+use zerosize_ui::{Numeral, Skin, Stepper, Type, tracked_width};
 
 struct Screen {
     ctx: Context,
@@ -305,4 +305,36 @@ fn stepper_wheel_steps_anywhere_over_the_item() {
         s.idle(|ui| stepper(ui, &mut v, &mut rect, 2, false));
     }
     assert_eq!(v, 6, "one notch is one step of 2");
+}
+
+#[test]
+fn a_style_sets_the_text_style() {
+    let mut s = Screen::new();
+    let mut v = 60;
+    let fmt = |_: i32| "C4".to_owned();
+    let (mut styled, mut default, mut expected_styled, mut expected_default) =
+        (Rect::NOTHING, Rect::NOTHING, 0.0, 0.0);
+    s.idle(|ui| {
+        styled = ui
+            .add(
+                Numeral::new(&mut v, 0..=127)
+                    .format(&fmt)
+                    .style(Type::VALUE_SM),
+            )
+            .rect;
+        default = ui.add(Numeral::new(&mut v, 0..=127).format(&fmt)).rect;
+        expected_styled = tracked_width(ui.painter(), Type::VALUE_SM, "C4");
+        expected_default =
+            tracked_width(ui.painter(), Type::PATCH_NUMBER.sized(Numeral::SIZE), "C4");
+    });
+    assert!(
+        (styled.width() - expected_styled).abs() <= 0.5,
+        "styled numeral is {} wide, want {expected_styled}",
+        styled.width()
+    );
+    assert!(
+        (default.width() - expected_default).abs() <= 0.5,
+        "default numeral is {} wide, want {expected_default}",
+        default.width()
+    );
 }
