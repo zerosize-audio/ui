@@ -179,7 +179,16 @@ impl<'a> StepGrid<'a> {
             ctx.data_mut(|d| d.remove::<(usize, usize)>(typed_key));
         }
 
-        if resp.clicked() && alt {
+        // A press counts only where the grid's own layer is on top (a popup or a popover
+        // covering the grid takes its presses), and not inside the open typed field.
+        let free = {
+            let (layer, field) = (ui.layer_id(), entry::field_rect(&ctx));
+            let ctx = ctx.clone();
+            move |p: Pos2| {
+                ctx.layer_id_at(p) == Some(layer) && !field.is_some_and(|f| f.contains(p))
+            }
+        };
+        if resp.clicked() && alt && pos.is_some_and(&free) {
             if let Some((row, col)) = at(pos) {
                 events.push(GridEvent::Reset { row, col });
             }
@@ -202,6 +211,9 @@ impl<'a> StepGrid<'a> {
                     .collect()
             });
             for origin in presses {
+                if !free(origin) {
+                    continue;
+                }
                 if let Some(cell) = cell_at(rect, rows, cols, origin) {
                     events.push(GridEvent::Press {
                         row: cell.0,
@@ -247,6 +259,7 @@ impl<'a> StepGrid<'a> {
 
         if resp.double_clicked()
             && !alt
+            && pos.is_some_and(&free)
             && let Some((r, c)) = at(pos)
         {
             let text = self.text.map_or_else(String::new, |f| f(r, c));

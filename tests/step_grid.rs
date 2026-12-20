@@ -381,6 +381,145 @@ fn an_alt_tap_in_one_frame_resets() {
     assert_eq!(out, vec![GridEvent::Reset { row: 1, col: 2 }]);
 }
 
+/// One frame of the test grid with a popup (an `Area` in the foreground) covering cell (1,2).
+fn over_popup(
+    s: &mut Screen,
+    events: Vec<Event>,
+    modifiers: Modifiers,
+    out: &mut Vec<GridEvent>,
+    hovered: &mut Option<(usize, usize)>,
+) {
+    s.frame(events, modifiers, |ui| {
+        grid(ui, out, hovered);
+        egui::Area::new("zs-test-popup".into())
+            .order(egui::Order::Foreground)
+            .fixed_pos(Pos2::new(80.0, 50.0))
+            .show(ui.ctx(), |ui| {
+                let _ = ui.add(egui::Button::new("OK").min_size(vec2(40.0, 20.0)));
+            });
+    });
+}
+
+#[test]
+fn a_press_on_a_popup_over_the_grid_is_not_a_press() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    let p = centre(1, 2);
+    // egui hit-tests against the last frame's areas, so the popup is laid out first and
+    // the pointer arrives a frame later.
+    for _ in 0..2 {
+        over_popup(&mut s, vec![], Modifiers::NONE, &mut out, &mut hov);
+    }
+    over_popup(
+        &mut s,
+        vec![Event::PointerMoved(p)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    over_popup(&mut s, vec![], Modifiers::NONE, &mut out, &mut hov);
+    // A normal press and release over the popup.
+    over_popup(
+        &mut s,
+        vec![press(p, true, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    over_popup(
+        &mut s,
+        vec![press(p, false, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    // A one-frame tap over the popup.
+    over_popup(
+        &mut s,
+        vec![
+            press(p, true, Modifiers::NONE),
+            press(p, false, Modifiers::NONE),
+        ],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    // An Alt tap over the popup.
+    over_popup(
+        &mut s,
+        vec![
+            press(p, true, Modifiers::ALT),
+            press(p, false, Modifiers::ALT),
+        ],
+        Modifiers::ALT,
+        &mut out,
+        &mut hov,
+    );
+    assert_eq!(out, vec![], "presses on the popup reached the grid");
+}
+
+#[test]
+fn a_click_in_the_open_field_does_not_press() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    let p = centre(1, 1);
+    run(
+        &mut s,
+        vec![Event::PointerMoved(p)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    for _ in 0..2 {
+        run(
+            &mut s,
+            vec![press(p, true, Modifiers::NONE)],
+            Modifiers::NONE,
+            &mut out,
+            &mut hov,
+        );
+        run(
+            &mut s,
+            vec![press(p, false, Modifiers::NONE)],
+            Modifiers::NONE,
+            &mut out,
+            &mut hov,
+        );
+    }
+    assert_eq!(
+        zerosize_ui::entry::open_text(&s.ctx).as_deref(),
+        Some("128")
+    );
+    // Wait out the double-click window, so the next click is a plain one.
+    for _ in 0..8 {
+        run(&mut s, vec![], Modifiers::NONE, &mut out, &mut hov);
+    }
+    let before = out.len();
+    run(
+        &mut s,
+        vec![press(p, true, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(
+        &mut s,
+        vec![press(p, false, Modifiers::NONE)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    assert_eq!(
+        &out[before..],
+        &[] as &[GridEvent],
+        "a click in the field pressed the grid"
+    );
+    assert!(
+        zerosize_ui::entry::open_text(&s.ctx).is_some(),
+        "the field stayed open"
+    );
+}
+
 #[test]
 fn alt_click_resets_and_does_not_press() {
     let mut s = Screen::new();
