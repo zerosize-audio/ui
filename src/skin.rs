@@ -17,7 +17,7 @@ use egui::{Color32, Context, Id};
 /// assert_eq!(skin.mix(0.0), skin.ground);
 /// assert_eq!(skin.mix(1.0), skin.ink);
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Skin {
     /// The window, the faceplate, the fill inside node rings.
     pub ground: Color32,
@@ -27,6 +27,66 @@ pub struct Skin {
     pub accent: Color32,
     /// Typed text that reads nothing. Defaults to a red readable on the preset's ground.
     pub danger: Color32,
+    /// How far toward ink each derived neutral sits. [`Neutrals::DEFAULT`] unless the plugin
+    /// sets its own with [`with_neutrals`](Self::with_neutrals).
+    pub neutrals: Neutrals,
+}
+
+/// The strengths of the derived neutrals: each is the fraction of the way from ground to
+/// ink, except [`well`](Self::well), which pushes the ground *away* from ink.
+///
+/// [`DEFAULT`](Self::DEFAULT) is the kit's contrast-checked set (see [`mix`]). A plugin that
+/// must keep an existing look sets its own, and answers for the contrast itself.
+///
+/// # Examples
+///
+/// ```
+/// use zerosize_ui::{Neutrals, Skin};
+///
+/// let skin = Skin::STUDIO.with_neutrals(Neutrals { line_hi: 0.25, ..Neutrals::DEFAULT });
+/// assert_eq!(skin.line_hi(), skin.mix(0.25));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Neutrals {
+    /// Secondary text: captions, button labels, idle tabs.
+    pub ink_2: f32,
+    /// Sub-labels and idle segment options.
+    pub ink_3: f32,
+    /// Control outlines, knob ring track, slider track, chain wire.
+    pub line_hi: f32,
+    /// Disabled text and controls.
+    pub ink_off: f32,
+    /// Graph dots, the off dot inside a node.
+    pub grid: f32,
+    /// 1 px structure: faceplate frame, tab-bar rule, dividers.
+    pub line: f32,
+    /// Pressed wash on a button, the popover body.
+    pub press: f32,
+    /// Recessed wells: text fields, typed-value entry, hovered cells.
+    pub field: f32,
+    /// Sunken drawing areas: the fraction the ground is pushed away from ink.
+    pub well: f32,
+}
+
+impl Neutrals {
+    /// The kit's own strengths, the [`mix`] constants.
+    pub const DEFAULT: Self = Self {
+        ink_2: mix::INK_2,
+        ink_3: mix::INK_3,
+        line_hi: mix::LINE_HI,
+        ink_off: mix::INK_OFF,
+        grid: mix::GRID,
+        line: mix::LINE,
+        press: mix::PRESS,
+        field: mix::FIELD,
+        well: mix::WELL,
+    };
+}
+
+impl Default for Neutrals {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
 }
 
 /// Mix strengths of the derived neutrals (fraction of ink over ground).
@@ -47,7 +107,12 @@ pub mod mix {
     pub const PRESS: f32 = 0.10;
     /// Recessed wells: text fields, popups, typed-value entry.
     pub const FIELD: f32 = 0.07;
+    /// Sunken drawing areas: the ground pushed this far *away* from ink.
+    pub const WELL: f32 = 0.03;
 }
+
+/// Selected text behind typed values: a neutral gray, never the accent.
+const SELECTION: f32 = 0.3;
 
 const fn rgb(x: u32) -> Color32 {
     Color32::from_rgb((x >> 16) as u8, (x >> 8) as u8, x as u8)
@@ -79,7 +144,15 @@ impl Skin {
             ink,
             accent,
             danger,
+            neutrals: Neutrals::DEFAULT,
         }
+    }
+
+    /// Replace the strengths of the derived neutrals.
+    #[must_use]
+    pub const fn with_neutrals(mut self, neutrals: Neutrals) -> Self {
+        self.neutrals = neutrals;
+        self
     }
 
     /// Replace the danger colour.
@@ -101,44 +174,44 @@ impl Skin {
     /// Secondary text: captions, button labels, idle tabs.
     #[must_use]
     pub fn ink_2(&self) -> Color32 {
-        self.mix(mix::INK_2)
+        self.mix(self.neutrals.ink_2)
     }
     /// Sub-labels, idle segment options.
     #[must_use]
     pub fn ink_3(&self) -> Color32 {
-        self.mix(mix::INK_3)
+        self.mix(self.neutrals.ink_3)
     }
     /// Control outlines, knob track, slider track, chain wire.
     #[must_use]
     pub fn line_hi(&self) -> Color32 {
-        self.mix(mix::LINE_HI)
+        self.mix(self.neutrals.line_hi)
     }
     /// Disabled text and controls.
     #[must_use]
     pub fn ink_off(&self) -> Color32 {
-        self.mix(mix::INK_OFF)
+        self.mix(self.neutrals.ink_off)
     }
     /// Graph dots, the off dot inside a node.
     #[must_use]
     pub fn grid(&self) -> Color32 {
-        self.mix(mix::GRID)
+        self.mix(self.neutrals.grid)
     }
     /// Structural hairlines.
     #[must_use]
     pub fn line(&self) -> Color32 {
-        self.mix(mix::LINE)
+        self.mix(self.neutrals.line)
     }
     /// Pressed wash.
     #[must_use]
     pub fn press(&self) -> Color32 {
-        self.mix(mix::PRESS)
+        self.mix(self.neutrals.press)
     }
-    /// Sunken areas that hold drawings (waveform, sequencer grid): the ground pushed 3 %
-    /// away from ink, so it reads deeper than the faceplate on dark and light skins.
+    /// Sunken areas that hold drawings (waveform, sequencer grid): the ground pushed
+    /// [`Neutrals::well`] (3 % by default) away from ink, so it reads deeper than the faceplate on dark and light skins.
     #[must_use]
     pub fn well(&self) -> Color32 {
         let m = |g: u8, i: u8| {
-            (f32::from(g) - (f32::from(i) - f32::from(g)) * 0.03)
+            (f32::from(g) - (f32::from(i) - f32::from(g)) * self.neutrals.well)
                 .clamp(0.0, 255.0)
                 .round() as u8
         };
@@ -156,7 +229,7 @@ impl Skin {
     /// Recessed wells.
     #[must_use]
     pub fn field(&self) -> Color32 {
-        self.mix(mix::FIELD)
+        self.mix(self.neutrals.field)
     }
 
     /// WCAG contrast ratio between two colours (1..=21). Use it to vet a new preset:
@@ -194,7 +267,7 @@ impl Skin {
             v.window_fill = self.ground;
             v.extreme_bg_color = self.field();
             v.override_text_color = Some(self.ink);
-            v.selection.bg_fill = self.mix(0.3);
+            v.selection.bg_fill = self.mix(SELECTION);
             v.selection.stroke = egui::Stroke::new(1.0_f32, self.ink_3());
             v.window_stroke = egui::Stroke::new(1.0_f32, self.line_hi());
             v.text_cursor.stroke = egui::Stroke::new(1.5_f32, self.ink);
@@ -242,6 +315,34 @@ mod tests {
             assert!(Skin::contrast(s.ground, s.line_hi()) >= 3.0, "{s:?}");
             assert!(Skin::contrast(s.ground, s.accent) >= 3.0, "{s:?}");
         }
+    }
+
+    #[test]
+    fn neutrals_set_every_derived_colour() {
+        let n = Neutrals {
+            ink_2: 0.564,
+            ink_3: 0.5,
+            line_hi: 0.2115,
+            ink_off: 0.2996,
+            grid: 0.1498,
+            line: 0.141,
+            press: 0.0352,
+            field: 0.0705,
+            well: 0.0132,
+        };
+        let s = Skin::STUDIO.with_neutrals(n);
+        let grey = |v: u8| Color32::from_rgb(v, v, v);
+        assert_eq!(s.ink_2(), grey(0x8A));
+        assert_eq!(s.line_hi(), grey(0x3A));
+        assert_eq!(s.line(), grey(0x2A));
+        assert_eq!(s.grid(), grey(0x2C));
+        assert_eq!(s.ink_off(), grey(0x4E));
+        assert_eq!(s.press(), grey(0x12));
+        assert_eq!(s.field(), grey(0x1A));
+        assert_eq!(s.well(), grey(0x07));
+        // The three inputs and the default preset are untouched.
+        assert_eq!((s.ground, s.ink, s.accent), (Skin::STUDIO.ground, Skin::STUDIO.ink, Skin::STUDIO.accent));
+        assert_eq!(Skin::STUDIO.neutrals, Neutrals::DEFAULT);
     }
 
     #[test]

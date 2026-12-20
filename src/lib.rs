@@ -29,7 +29,7 @@ mod widgets;
 pub mod window;
 
 pub use backdrop::{Backdrop, Chrome, Scanlines, chrome_with, faceplate_with, plate_rect};
-pub use skin::{Skin, mix};
+pub use skin::{Neutrals, Skin, mix};
 pub use text::{Type, install_fonts, paint_tracked, tracked_width};
 pub use widgets::*;
 
