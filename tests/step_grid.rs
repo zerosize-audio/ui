@@ -318,6 +318,70 @@ fn press_reports_where_it_went_down_not_where_the_move_ended() {
 }
 
 #[test]
+fn a_press_and_release_in_one_frame_still_presses() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    let p = centre(1, 2);
+    // A trackpad tap can arrive as press and release in one frame.
+    run(
+        &mut s,
+        vec![Event::PointerMoved(p)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(
+        &mut s,
+        vec![
+            Event::PointerMoved(p),
+            press(p, true, Modifiers::NONE),
+            press(p, false, Modifiers::NONE),
+        ],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    assert_eq!(out, vec![GridEvent::Press { row: 1, col: 2 }]);
+    // No stroke is left behind: a later move paints nothing.
+    out.clear();
+    run(
+        &mut s,
+        vec![Event::PointerMoved(centre(1, 5))],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    assert_eq!(out, vec![], "a stroke survived the tap");
+}
+
+#[test]
+fn an_alt_tap_in_one_frame_resets() {
+    let mut s = Screen::new();
+    let (mut out, mut hov) = (vec![], None);
+    let p = centre(1, 2);
+    let alt = Modifiers::ALT;
+    run(
+        &mut s,
+        vec![Event::PointerMoved(p)],
+        Modifiers::NONE,
+        &mut out,
+        &mut hov,
+    );
+    run(
+        &mut s,
+        vec![
+            Event::PointerMoved(p),
+            press(p, true, alt),
+            press(p, false, alt),
+        ],
+        alt,
+        &mut out,
+        &mut hov,
+    );
+    assert_eq!(out, vec![GridEvent::Reset { row: 1, col: 2 }]);
+}
+
+#[test]
 fn alt_click_resets_and_does_not_press() {
     let mut s = Screen::new();
     let (mut out, mut hov) = (vec![], None);

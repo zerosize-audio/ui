@@ -1,7 +1,8 @@
 //! A grid of step cells: levels, ties and bars, painted and edited by pointer and wheel.
 
 use egui::{
-    Color32, CornerRadius, Painter, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+    Color32, CornerRadius, Event, Painter, PointerButton, Pos2, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, pos2, vec2,
 };
 
 use crate::{Skin, entry, metrics};
@@ -182,25 +183,41 @@ impl<'a> StepGrid<'a> {
             if let Some((row, col)) = at(pos) {
                 events.push(GridEvent::Reset { row, col });
             }
-        } else if resp.is_pointer_button_down_on()
-            && !alt
-            && ui.input(|i| i.pointer.primary_pressed())
-            && let Some(origin) = ui.input(|i| i.pointer.press_origin())
-            && let Some(cell) = at(Some(origin))
-        {
-            events.push(GridEvent::Press {
-                row: cell.0,
-                col: cell.1,
+        } else if !alt {
+            // Every primary press this frame, from the events themselves: a press and release
+            // in one frame (a trackpad tap) is still a press, and a move after it in the same
+            // frame starts the stroke from where the press went down.
+            let presses: Vec<Pos2> = ui.input(|i| {
+                i.events
+                    .iter()
+                    .filter_map(|e| match e {
+                        Event::PointerButton {
+                            pos,
+                            button: PointerButton::Primary,
+                            pressed: true,
+                            ..
+                        } => Some(*pos),
+                        _ => None,
+                    })
+                    .collect()
             });
-            ctx.data_mut(|d| {
-                d.insert_temp(
-                    stroke_key,
-                    PaintStroke {
-                        last: origin,
-                        visited: vec![cell],
-                    },
-                );
-            });
+            for origin in presses {
+                if let Some(cell) = cell_at(rect, rows, cols, origin) {
+                    events.push(GridEvent::Press {
+                        row: cell.0,
+                        col: cell.1,
+                    });
+                    ctx.data_mut(|d| {
+                        d.insert_temp(
+                            stroke_key,
+                            PaintStroke {
+                                last: origin,
+                                visited: vec![cell],
+                            },
+                        );
+                    });
+                }
+            }
         }
         // Walk the path up to the pointer, also on the release frame, so the last segment of
         // a fast stroke is reported; the stroke ends with the release.
