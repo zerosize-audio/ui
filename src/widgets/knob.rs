@@ -95,6 +95,7 @@ pub struct Knob<'a> {
     origin: Option<i32>,
     format: Option<&'a dyn Fn(i32) -> String>,
     id_salt: Option<egui::Id>,
+    entry_at: Option<egui::Rect>,
 }
 
 impl<'a> Knob<'a> {
@@ -112,6 +113,7 @@ impl<'a> Knob<'a> {
             origin: None,
             format: None,
             id_salt: None,
+            entry_at: None,
         }
     }
     /// Caption under the ring (upper case).
@@ -164,27 +166,48 @@ impl<'a> Knob<'a> {
         self.id_salt = Some(egui::Id::new(salt));
         self
     }
-}
+    /// Where the typed-value field opens: over the value a page writes beside the knob, for
+    /// one. Without it the field opens over the ring. A [`Mini`](KnobSize::Mini) knob takes
+    /// typed values only with one, since it has no value of its own to type over.
+    pub fn entry_at(mut self, rect: egui::Rect) -> Self {
+        self.entry_at = Some(rect);
+        self
+    }
 
-fn arc_points(c: Pos2, r: f32, from: f32, to: f32) -> Vec<Pos2> {
-    let n = ((to - from).abs() / SWEEP * 64.0).ceil().max(2.0) as usize;
-    (0..=n)
-        .map(|i| {
-            let a = from + (to - from) * i as f32 / n as f32;
-            c + Vec2::angled(a) * r
-        })
-        .collect()
-}
+    /// The size the knob takes: the ring, the slot line above it and the caption under it.
+    #[must_use]
+    pub fn desired_size(&self, ui: &Ui) -> Vec2 {
+        let (slot_h, dia, label_h, label_w) = self.extent(ui);
+        vec2(dia.max(label_w) + 4.0, slot_h + dia + label_h)
+    }
 
-impl Widget for Knob<'_> {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one gesture table and one drawing, kept together so they read as one widget"
-    )]
-    fn ui(self, ui: &mut Ui) -> Response {
-        let skin = Skin::current(ui.ctx());
-        let (lo, hi) = (*self.range.start(), *self.range.end());
-        let dia = self.size.diameter();
+    /// Draw the knob in `rect` without taking space in `ui`'s layout: for faceplates that
+    /// place every control at fixed points. The knob is centred across `rect` and sits at its
+    /// top. Same gestures and response as adding it.
+    pub fn show_at(self, ui: &mut Ui, rect: egui::Rect) -> Response {
+        let size = self.desired_size(ui);
+        let at =
+            egui::Rect::from_min_size(Pos2::new(rect.center().x - size.x / 2.0, rect.top()), size);
+        self.draw(ui, at)
+    }
+
+    /// Whether the typed-value field of the knob with `id_salt` (or label) and `slot` is
+    /// open in `ui`: a page that writes the value beside a knob hides it while it is typed.
+    #[must_use]
+    pub fn typing(ui: &Ui, id_salt: impl std::hash::Hash, slot: &str) -> bool {
+        entry::is_open(ui.ctx(), Self::key(ui, egui::Id::new(id_salt), slot))
+    }
+
+    fn key(ui: &Ui, salt: egui::Id, slot: &str) -> egui::Id {
+        Self::id(ui, salt, slot).with("typed")
+    }
+
+    fn id(ui: &Ui, salt: egui::Id, slot: &str) -> egui::Id {
+        ui.id().with(("zs-knob", salt, slot))
+    }
+
+    /// Slot line height, ring diameter, caption height and caption width.
+    fn extent(&self, ui: &Ui) -> (f32, f32, f32, f32) {
         let mini = self.size == KnobSize::Mini;
         let slot_h = if self.slot.is_empty() || mini {
             0.0
@@ -201,19 +224,44 @@ impl Widget for Knob<'_> {
         } else {
             tracked_width(ui.painter(), Type::CAPTION, self.label)
         };
-        let (rect, _) = ui.allocate_exact_size(
-            vec2(dia.max(label_w) + 4.0, slot_h + dia + label_h),
-            Sense::hover(),
-        );
+        (slot_h, self.size.diameter(), label_h, label_w)
+    }
+}
+
+fn arc_points(c: Pos2, r: f32, from: f32, to: f32) -> Vec<Pos2> {
+    let n = ((to - from).abs() / SWEEP * 64.0).ceil().max(2.0) as usize;
+    (0..=n)
+        .map(|i| {
+            let a = from + (to - from) * i as f32 / n as f32;
+            c + Vec2::angled(a) * r
+        })
+        .collect()
+}
+
+impl Widget for Knob<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        let (rect, _) = ui.allocate_exact_size(self.desired_size(ui), Sense::hover());
+        self.draw(ui, rect)
+    }
+}
+
+impl Knob<'_> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one gesture table and one drawing, kept together so they read as one widget"
+    )]
+    fn draw(self, ui: &mut Ui, rect: egui::Rect) -> Response {
+        let skin = Skin::current(ui.ctx());
+        let (lo, hi) = (*self.range.start(), *self.range.end());
+        let (slot_h, dia, _, _) = self.extent(ui);
+        let mini = self.size == KnobSize::Mini;
         let center = Pos2::new(rect.center().x, rect.top() + slot_h + dia * 0.5);
         let circle = egui::Rect::from_center_size(center, Vec2::splat(dia + 8.0));
-        let id = ui.id().with((
-            "zs-knob",
-            self.id_salt.unwrap_or_else(|| egui::Id::new(self.label)),
-            self.slot,
-        ));
+        let salt = self.id_salt.unwrap_or_else(|| egui::Id::new(self.label));
+        let id = Self::id(ui, salt, self.slot);
         let mut resp = ui.interact(circle, id, Sense::click_and_drag());
-        let key = id.with("typed");
+        let key = Self::key(ui, salt, self.slot);
+        let typable = !mini || self.entry_at.is_some();
 
         let signed = self.signed;
         let plain = move |v: i32| {
@@ -264,16 +312,14 @@ impl Widget for Knob<'_> {
                 }
             }
         }
-        if resp.double_clicked() && !alt && !mini {
+        if resp.double_clicked() && !alt && typable {
             entry::open(ui.ctx(), key, fmt(*self.value));
         }
         let read = |t: &str| entry::read(t, lo, hi, fmt);
-        if let Some(v) = entry::show(
-            ui,
-            key,
-            egui::Rect::from_center_size(center, vec2(dia * 0.8, 30.0)),
-            &read,
-        ) {
+        let field = self
+            .entry_at
+            .unwrap_or_else(|| egui::Rect::from_center_size(center, vec2(dia * 0.8, 30.0)));
+        if let Some(v) = entry::show(ui, key, field, &read) {
             *self.value = v;
         }
         if *self.value != before {

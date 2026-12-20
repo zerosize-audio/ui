@@ -102,7 +102,7 @@ Per-plugin choices, one per plugin:
 
 | Widget | What |
 |---|---|
-| `Knob` | value ring, `Large` 112 / `Medium` 88 / `Small` 64 / `Mini` 20; arc turns accent when dragged or ≠ `stored` |
+| `Knob` | value ring, `Large` 112 / `Medium` 88 / `Small` 64 / `Mini` 20; arc turns accent when dragged or ≠ `stored`; `show_at` places it at a fixed rect, `entry_at` moves its typed field |
 | `Button` | 36 px outlined; `strong` for the primary action; `Icon::Dice / Stop / Play` |
 | `Capsule` | pill toggle with LED, for engine-wide switches in the header |
 | `Segment` | inline options, accent underline on the chosen one, optional caption |
