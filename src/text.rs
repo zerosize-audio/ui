@@ -220,3 +220,42 @@ pub fn paint_tracked(
     }
     rect
 }
+
+/// `text` cut to fit `max_w` in `style`, ending in `…` when cut.
+#[must_use]
+pub fn ellipsize(painter: &egui::Painter, style: Type, text: &str, max_w: f32) -> String {
+    if tracked_width(painter, style, text) <= max_w {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    for n in (0..chars.len()).rev() {
+        let head: String = chars[..n].iter().collect();
+        let shown = format!("{}…", head.trim_end());
+        if tracked_width(painter, style, &shown) <= max_w {
+            return shown;
+        }
+    }
+    String::new()
+}
+
+/// The largest size from `style.size` down to `min` at which `text` fits `max_w`; at `min`,
+/// the text ellipsized. Returns the text and the style at that size.
+#[must_use]
+pub fn fit(
+    painter: &egui::Painter,
+    style: Type,
+    text: &str,
+    max_w: f32,
+    min: f32,
+) -> (String, Type) {
+    let mut size = style.size;
+    while size >= min {
+        let sized = style.sized(size);
+        if tracked_width(painter, sized, text) <= max_w {
+            return (text.to_owned(), sized);
+        }
+        size -= 1.0;
+    }
+    let sized = style.sized(min);
+    (ellipsize(painter, sized, text, max_w), sized)
+}

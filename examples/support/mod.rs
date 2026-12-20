@@ -178,7 +178,7 @@ pub fn render(
             for v in &mut mesh.vertices {
                 v.pos = Pos2::new(v.pos.x * ppp, v.pos.y * ppp);
             }
-            for tri in mesh.indices.chunks_exact(3) {
+            for tri in mesh.indices.as_chunks::<3>().0 {
                 let v = [
                     &mesh.vertices[tri[0] as usize],
                     &mesh.vertices[tri[1] as usize],

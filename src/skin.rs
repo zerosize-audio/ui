@@ -341,7 +341,10 @@ mod tests {
         assert_eq!(s.field(), grey(0x1A));
         assert_eq!(s.well(), grey(0x07));
         // The three inputs and the default preset are untouched.
-        assert_eq!((s.ground, s.ink, s.accent), (Skin::STUDIO.ground, Skin::STUDIO.ink, Skin::STUDIO.accent));
+        assert_eq!(
+            (s.ground, s.ink, s.accent),
+            (Skin::STUDIO.ground, Skin::STUDIO.ink, Skin::STUDIO.accent)
+        );
         assert_eq!(Skin::STUDIO.neutrals, Neutrals::DEFAULT);
     }
 

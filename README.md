@@ -30,6 +30,14 @@ Presets: `Skin::STUDIO` (VXT), `Skin::BLUEPRINT` (Bluebox), `Skin::SILVER` (K500
 
 For a new skin, keep ground↔ink ≥ 7:1 and ground↔accent ≥ 3:1. Check with `Skin::contrast`. With those, captions reach 4.5:1 and outlines 3:1.
 
+A plugin that must keep an existing look sets its own strengths with `Neutrals`; it then answers for the contrast itself:
+
+```rust
+use zerosize_ui::{Neutrals, Skin};
+
+let skin = Skin::STUDIO.with_neutrals(Neutrals { ink_2: 0.564, line_hi: 0.2115, ..Neutrals::DEFAULT });
+```
+
 The accent marks *one* thing at a time: the current page, a switched-on engine, a value that differs from the stored patch, the control being dragged.
 
 ## Wiring it into nih-plug
@@ -115,8 +123,15 @@ Per-plugin choices, one per plugin:
 | `table_header`, `TableRow` | sample lists: selection, playing mark, reorder arrows |
 | `nav_switch` | page name + setup gear in one box |
 | `Bar`, `spinner`, `Link`, `note` | capacity bars, busy arc, accent links, small mono hints |
+| `Numeral` | big unboxed value that is itself the control (ATTACK 14): knob gestures |
+| `Stepper` | `CAPTION ‹ value ›` in a header row: chevrons, wheel, typing, Alt-click reset |
+| `NodeGraph` | dotted-grid plot with draggable breakpoints (envelope editing) |
+| `Knob::origin` | bipolar arc from a centre value (pan, ±dB trim) |
+| `paint_ring`, `paint_empty_ring` | the knob's ring for controls with their own gestures; an empty slot |
+| `Popover`, `settings_row` | raised panel with title and close cross; label column + controls rows |
+| `key_group` | boxed row of text and icon keys (LCD \| ⚙ \| ■), with a light on an icon |
 
-Lower level: `paint_tracked` / `tracked_width` for letter-spaced text in any `Type` of the scale, and the `entry` module for typed values on your own controls.
+Lower level: `paint_tracked` / `tracked_width` for letter-spaced text in any `Type` of the scale, `text::fit` / `text::ellipsize` to make a name fit, and the `entry` module for typed values on your own controls (`entry::name_entry` for names that also open a list on a single click).
 
 ## The 3D background slot
 

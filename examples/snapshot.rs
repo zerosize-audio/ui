@@ -9,9 +9,10 @@ mod support;
 
 use egui::{Color32, Pos2, Rect, UiBuilder, vec2};
 use zerosize_ui::{
-    AmountSlider, Backdrop, Bar, Button, Capsule, Header, Icon, Knob, Label, LevelMeter, Mark,
-    Node, NodeLayout, NodeState, Pad, PadState, Peaks, Readout, Scanlines, Segment, Skin, SliceRow,
-    Switch, TabBar, Waveform, metrics, nav_switch, patch_stepper, signal_chain,
+    AmountSlider, Backdrop, Bar, Button, Capsule, Header, Icon, Key, Knob, KnobSize, KnobStyle,
+    Label, LevelMeter, Mark, Node, NodeGraph, NodeLayout, NodeState, Numeral, Pad, PadState, Peaks,
+    Popover, Readout, Scanlines, Segment, Skin, SliceRow, Stepper, Switch, TabBar, Waveform,
+    metrics, nav_switch, patch_stepper, signal_chain,
 };
 
 /// Editor state a plugin would keep in its params and editor struct.
@@ -31,6 +32,11 @@ struct State {
     beats: i32,
     crop: (f32, f32),
     peaks: Peaks,
+    zone: i32,
+    octave: i32,
+    adsr: [i32; 4],
+    level: i32,
+    pan: i32,
 }
 
 impl Default for State {
@@ -50,6 +56,11 @@ impl Default for State {
             bpm: 120,
             beats: 8,
             crop: (0.0, 1.0),
+            zone: 0,
+            octave: 0,
+            adsr: [14, 62, 94, 52],
+            level: 100,
+            pan: 18,
             peaks: Peaks::from_samples(
                 &(0..48_000)
                     .map(|i| {
@@ -571,6 +582,173 @@ fn bank(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
     });
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "a whole page, top to bottom, as a reference layout"
+)]
+/// An edit page: header steppers and keys, big numerals over a draggable envelope, bipolar
+/// and empty knobs, and a settings popover.
+fn edit(ui: &mut egui::Ui, s: &mut State, layers: &mut [&mut dyn Backdrop]) {
+    let _ = zerosize_ui::faceplate_with(ui, 3, layers);
+    let screen = ui.max_rect();
+    at(
+        ui,
+        Rect::from_min_max(Pos2::new(40.0, 0.0), Pos2::new(1240.0, metrics::HEADER_H)),
+        |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 28.0;
+                let zone = |v: i32| format!("Z{:02}", v + 1);
+                ui.add(
+                    Stepper::new(&mut s.zone, 0..=15)
+                        .caption("ZONE")
+                        .format(&zone)
+                        .accent(true),
+                );
+                let oct = |v: i32| {
+                    if v > 0 {
+                        format!("+{v}")
+                    } else {
+                        v.to_string()
+                    }
+                };
+                ui.add(
+                    Stepper::new(&mut s.octave, -3..=3)
+                        .caption("OCT")
+                        .format(&oct),
+                );
+                ui.add(Readout::new("BPM", "120.0"));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let skin = Skin::current(ui.ctx());
+                    let _ = zerosize_ui::key_group(
+                        ui,
+                        &[
+                            Key::Text("LCD"),
+                            Key::Icon {
+                                icon: Icon::Gear,
+                                light: Some(skin.ink),
+                            },
+                            Key::Icon {
+                                icon: Icon::Stop,
+                                light: None,
+                            },
+                        ],
+                    );
+                });
+            });
+        },
+    );
+    let content = metrics::content_rect(screen);
+    at(
+        ui,
+        Rect::from_min_size(content.min, vec2(content.width(), 220.0)),
+        |ui| {
+            let line = [
+                [0.0, 0.0],
+                [0.12, 1.0],
+                [0.34, 0.72],
+                [0.62, 0.72],
+                [0.86, 0.0],
+                [1.0, 0.0],
+            ];
+            let nodes = [line[1], line[2], line[4]];
+            let _ = NodeGraph::new(&line, &nodes)
+                .size(content.width(), 200.0)
+                .show(ui);
+        },
+    );
+    at(
+        ui,
+        Rect::from_min_size(
+            Pos2::new(content.left(), content.top() + 240.0),
+            vec2(content.width(), 140.0),
+        ),
+        |ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let w = content.width() / 4.0;
+                for (i, (name, v)) in ["ATTACK", "DECAY", "SUSTAIN", "RELEASE"]
+                    .into_iter()
+                    .zip(s.adsr.iter_mut())
+                    .enumerate()
+                {
+                    let stored = if i == 1 { 40 } else { *v };
+                    ui.allocate_ui_with_layout(
+                        vec2(w, 140.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(w);
+                            ui.add(Label::caption(name));
+                            ui.add(Numeral::new(v, 0..=127).stored(stored).id_salt(name));
+                        },
+                    );
+                }
+            });
+        },
+    );
+    at(
+        ui,
+        Rect::from_min_size(
+            Pos2::new(content.left(), content.top() + 420.0),
+            vec2(content.width(), 160.0),
+        ),
+        |ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 64.0;
+                ui.add(
+                    Knob::new(&mut s.level, 0..=127)
+                        .label("LEVEL")
+                        .size(KnobSize::Medium)
+                        .style(KnobStyle::Dot),
+                );
+                ui.add(
+                    Knob::new(&mut s.pan, -64..=63)
+                        .label("PAN")
+                        .size(KnobSize::Medium)
+                        .style(KnobStyle::Dot)
+                        .origin(0)
+                        .stored(0)
+                        .signed(true),
+                );
+                let (slot, _) = ui.allocate_exact_size(vec2(92.0, 120.0), egui::Sense::hover());
+                zerosize_ui::paint_empty_ring(
+                    ui.painter(),
+                    &Skin::current(ui.ctx()),
+                    Pos2::new(slot.center().x, slot.top() + 44.0),
+                    KnobSize::Medium,
+                );
+            });
+        },
+    );
+    let pop = Popover::new("SETUP")
+        .width(560.0)
+        .show(ui.ctx(), Pos2::new(660.0, 560.0), |ui| {
+            zerosize_ui::settings_row(ui, "BUFFER", 120.0, |ui| {
+                ui.add(Switch::new(&mut s.dac, &["SMALL", "LARGE"]).size(300.0, metrics::ROW_H));
+            });
+            ui.add_space(12.0);
+            zerosize_ui::settings_row(ui, "CHANNEL", 120.0, |ui| {
+                ui.add(
+                    zerosize_ui::NumberField::new(&mut s.beats, 1..=16, "ch")
+                        .size(120.0, metrics::ROW_H),
+                );
+            });
+            ui.add_space(12.0);
+            zerosize_ui::settings_row(ui, "PACKAGE", 120.0, |ui| {
+                ui.add(Button::new("CHOOSE…"));
+            });
+        });
+    let _ = pop.close;
+    at(ui, zerosize_ui::Chrome::Frame.tabbar(screen), |ui| {
+        let mut tab = 3;
+        ui.add(TabBar::new(
+            &mut tab,
+            &[
+                "HOME", "PATCHES", "OSC", "AMP", "FX", "MATRIX", "SCOPE", "SETUP",
+            ],
+        ));
+    });
+}
+
 /// A page: draws into the editor's root `Ui` with the state and backdrop layers.
 type Page = fn(&mut egui::Ui, &mut State, &mut [&mut dyn Backdrop]);
 
@@ -599,7 +777,19 @@ fn main() {
     );
     std::fs::create_dir_all(&dir).expect("create output dir");
     let custom = Skin::from_hex(0x16241A, 0xE6F0DC, 0xF5B400);
-    let shots: [(&str, Skin, Page, bool); 7] = [
+    // VXT keeps its own, darker neutrals.
+    let vxt = Skin::STUDIO.with_neutrals(zerosize_ui::Neutrals {
+        ink_2: 0.564,
+        ink_3: 0.564,
+        line_hi: 0.2115,
+        ink_off: 0.2996,
+        grid: 0.1498,
+        line: 0.141,
+        press: 0.0352,
+        field: 0.0705,
+        well: 0.0132,
+    });
+    let shots: [(&str, Skin, Page, bool); 9] = [
         ("home-studio", Skin::STUDIO, home, false),
         ("home-blueprint", Skin::BLUEPRINT, home, true),
         ("home-silver", Skin::SILVER, home, false),
@@ -607,6 +797,8 @@ fn main() {
         ("play-studio", Skin::STUDIO, play, false),
         ("play-silver", Skin::SILVER, play, false),
         ("bank-studio", Skin::STUDIO, bank, false),
+        ("edit-studio", Skin::STUDIO, edit, false),
+        ("edit-vxt", vxt, edit, false),
     ];
     for (name, skin, page, scanlines) in shots {
         let path = dir.join(format!("{name}.png"));

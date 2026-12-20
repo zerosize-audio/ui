@@ -1,7 +1,7 @@
 use std::f32::consts::PI;
 use std::ops::RangeInclusive;
 
-use egui::{Align2, Pos2, Response, Sense, Shape, Stroke, Ui, Vec2, Widget, vec2};
+use egui::{Align2, Color32, Pos2, Response, Sense, Shape, Stroke, Ui, Vec2, Widget, vec2};
 
 use crate::{Skin, Type, entry, metrics, text::paint_tracked, text::tracked_width};
 
@@ -92,6 +92,7 @@ pub struct Knob<'a> {
     label: &'a str,
     slot: &'a str,
     signed: bool,
+    origin: Option<i32>,
     format: Option<&'a dyn Fn(i32) -> String>,
     id_salt: Option<egui::Id>,
 }
@@ -108,6 +109,7 @@ impl<'a> Knob<'a> {
             label: "",
             slot: "",
             signed: false,
+            origin: None,
             format: None,
             id_salt: None,
         }
@@ -136,6 +138,12 @@ impl<'a> Knob<'a> {
         self.default = Some(v);
         self
     }
+    /// Where the arc starts: a bipolar value (pan, a ±dB trim) draws its arc from here to
+    /// the dot, either way round. Defaults to the range start.
+    pub fn origin(mut self, v: i32) -> Self {
+        self.origin = Some(v);
+        self
+    }
     /// The value in the stored patch. A different current value draws the arc in accent.
     pub fn stored(mut self, v: i32) -> Self {
         self.stored = Some(v);
@@ -159,7 +167,7 @@ impl<'a> Knob<'a> {
 }
 
 fn arc_points(c: Pos2, r: f32, from: f32, to: f32) -> Vec<Pos2> {
-    let n = (((to - from) / SWEEP) * 64.0).ceil().max(2.0) as usize;
+    let n = ((to - from).abs() / SWEEP * 64.0).ceil().max(2.0) as usize;
     (0..=n)
         .map(|i| {
             let a = from + (to - from) * i as f32 / n as f32;
@@ -274,34 +282,18 @@ impl Widget for Knob<'_> {
 
         let v = (*self.value).clamp(lo, hi);
         let f = (v - lo) as f32 / span;
+        let origin = self
+            .origin
+            .map_or(0.0, |o| (o.clamp(lo, hi) - lo) as f32 / span);
         let hot = resp.dragged() || self.stored.is_some_and(|s| s != v);
-        let ink = if hot { skin.accent } else { skin.ink };
+        let track = if resp.hovered() {
+            skin.ink_3()
+        } else {
+            skin.line_hi()
+        };
         let r = dia * 0.5;
         let p = ui.painter();
-        p.circle_stroke(
-            center,
-            r,
-            Stroke::new(
-                metrics::STROKE_RING,
-                if resp.hovered() {
-                    skin.ink_3()
-                } else {
-                    skin.line_hi()
-                },
-            ),
-        );
-        let end = START + SWEEP * f;
-        if f > 0.001 && (hot || self.style == KnobStyle::Arc) {
-            p.add(Shape::line(
-                arc_points(center, r, START, end),
-                Stroke::new(if mini { 1.5 } else { metrics::STROKE_ARC }, ink),
-            ));
-        }
-        p.circle_filled(
-            center + Vec2::angled(end) * r,
-            if mini { 2.5 } else { (r * 0.08).max(3.5) },
-            ink,
-        );
+        ring(p, &skin, center, r, f, origin, hot, self.style, track);
 
         if let Some(style) = self.size.value_type()
             && !entry::is_open(ui.ctx(), key)
@@ -350,5 +342,92 @@ impl Widget for Knob<'_> {
         resp.rect = rect;
         resp.widget_info(|| egui::WidgetInfo::slider(true, f64::from(v), self.label));
         resp
+    }
+}
+
+/// The one ring drawing behind [`Knob`] and [`paint_ring`]: the `track` circle, the arc from
+/// `origin` to `frac` (0..=1 along the 270° sweep, either direction) and the dot at `frac`.
+/// The arc shows when it has length and the knob is `hot` or arc-styled; the dot is accent
+/// when `hot`, ink otherwise.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a paint call with the ring's whole state"
+)]
+fn ring(
+    painter: &egui::Painter,
+    skin: &Skin,
+    center: Pos2,
+    radius: f32,
+    frac: f32,
+    origin: f32,
+    hot: bool,
+    style: KnobStyle,
+    track: Color32,
+) {
+    painter.circle_stroke(center, radius, Stroke::new(metrics::STROKE_RING, track));
+    // Radius 10 is the Mini ring; the other classes are all 32 or more.
+    let mini = radius <= 12.0;
+    let ink = if hot { skin.accent } else { skin.ink };
+    let (from, to) = (START + SWEEP * origin, START + SWEEP * frac);
+    if (frac - origin).abs() > 0.001 && (hot || style == KnobStyle::Arc) {
+        painter.add(Shape::line(
+            arc_points(center, radius, from, to),
+            Stroke::new(if mini { 1.5 } else { metrics::STROKE_ARC }, ink),
+        ));
+    }
+    painter.circle_filled(
+        center + Vec2::angled(to) * radius,
+        if mini { 2.5 } else { (radius * 0.08).max(3.5) },
+        ink,
+    );
+}
+
+/// Paint a value ring the way [`Knob`] does: the `radius` track, the arc from `origin` to
+/// `frac` (both 0..=1 along the 270° sweep) and the dot, in accent when `hot`. For controls
+/// that keep their own gestures but must look like a knob (a level trim in a header).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a paint call with the ring's whole state"
+)]
+pub fn paint_ring(
+    painter: &egui::Painter,
+    skin: &Skin,
+    center: Pos2,
+    radius: f32,
+    frac: f32,
+    origin: f32,
+    hot: bool,
+    style: KnobStyle,
+) {
+    ring(
+        painter,
+        skin,
+        center,
+        radius,
+        frac,
+        origin,
+        hot,
+        style,
+        skin.line_hi(),
+    );
+}
+
+/// Paint an empty knob slot: the track ring alone with a dash inside, for a control that is
+/// not there on this page.
+pub fn paint_empty_ring(painter: &egui::Painter, skin: &Skin, center: Pos2, size: KnobSize) {
+    painter.circle_stroke(
+        center,
+        size.diameter() * 0.5,
+        Stroke::new(metrics::STROKE_RING, skin.line()),
+    );
+    if size != KnobSize::Mini {
+        paint_tracked(
+            painter,
+            center,
+            Align2::CENTER_CENTER,
+            "—",
+            Type::VALUE_SM,
+            skin.ink_off(),
+        );
     }
 }

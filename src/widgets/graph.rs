@@ -59,6 +59,21 @@ fn dashed_vline(p: &egui::Painter, x: f32, y0: f32, y1: f32, stroke: Stroke) {
     }
 }
 
+/// The dotted grid: `rows` lines of 25 dots across `plot`. Shared by [`DotGraph`] and
+/// [`NodeGraph`] so the two look the same at the same size.
+fn paint_grid(painter: &egui::Painter, plot: Rect, rows: usize, skin: &Skin) {
+    for r in 0..rows {
+        let y = plot.top() + plot.height() * r as f32 / (rows - 1) as f32;
+        for k in 0..=24 {
+            painter.circle_filled(
+                Pos2::new(plot.left() + plot.width() * k as f32 / 24.0, y),
+                1.1,
+                skin.grid(),
+            );
+        }
+    }
+}
+
 impl Widget for DotGraph<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let skin = Skin::current(ui.ctx());
@@ -66,16 +81,7 @@ impl Widget for DotGraph<'_> {
         let (rect, resp) = ui.allocate_exact_size(self.size + vec2(0.0, extra), Sense::hover());
         let plot = Rect::from_min_size(rect.min, self.size).shrink(8.0);
         let p = ui.painter();
-        for r in 0..self.rows {
-            let y = plot.top() + plot.height() * r as f32 / (self.rows - 1) as f32;
-            for k in 0..=24 {
-                p.circle_filled(
-                    Pos2::new(plot.left() + plot.width() * k as f32 / 24.0, y),
-                    1.1,
-                    skin.grid(),
-                );
-            }
-        }
+        paint_grid(p, plot, self.rows, &skin);
         let at = |q: [f32; 2]| {
             Pos2::new(
                 plot.left() + q[0] * plot.width(),
@@ -184,5 +190,107 @@ impl Widget for Envelope {
             p.circle_filled(at(*q), 3.5, skin.ink);
         }
         resp
+    }
+}
+
+/// A dotted-grid plot whose breakpoints you drag (an envelope you edit by its corners).
+/// `line` and `nodes` are `[x, y]` in 0..=1 with y up; the grid is [`DotGraph`]'s.
+#[must_use = "show it with `.show(ui)`"]
+pub struct NodeGraph<'a> {
+    line: &'a [[f32; 2]],
+    nodes: &'a [[f32; 2]],
+    size: egui::Vec2,
+    rows: usize,
+    id_salt: Option<egui::Id>,
+}
+
+/// What [`NodeGraph::show`] returns.
+pub struct NodeDrag {
+    pub response: Response,
+    /// The node dragged this frame and the pointer's point in the plot, clamped to 0..=1, y up.
+    pub dragged: Option<(usize, [f32; 2])>,
+}
+
+impl<'a> NodeGraph<'a> {
+    pub fn new(line: &'a [[f32; 2]], nodes: &'a [[f32; 2]]) -> Self {
+        Self {
+            line,
+            nodes,
+            size: vec2(480.0, 180.0),
+            rows: 4,
+            id_salt: None,
+        }
+    }
+    /// Plot area size.
+    pub fn size(mut self, w: f32, h: f32) -> Self {
+        self.size = vec2(w, h);
+        self
+    }
+    /// Dot rows of the grid.
+    pub fn rows(mut self, rows: usize) -> Self {
+        self.rows = rows.max(2);
+        self
+    }
+    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
+        self.id_salt = Some(egui::Id::new(salt));
+        self
+    }
+    pub fn show(self, ui: &mut Ui) -> NodeDrag {
+        let skin = Skin::current(ui.ctx());
+        let (rect, resp) = ui.allocate_exact_size(self.size, Sense::hover());
+        // The same plot inset as DotGraph, so the grid matches it at the same size.
+        let plot = rect.shrink(8.0);
+        let base = ui
+            .id()
+            .with(("zs-node-graph", self.id_salt.unwrap_or(egui::Id::NULL)));
+        let at = |q: [f32; 2]| {
+            Pos2::new(
+                plot.left() + q[0].clamp(0.0, 1.0) * plot.width(),
+                plot.bottom() - q[1].clamp(0.0, 1.0) * plot.height(),
+            )
+        };
+
+        // Interact first (needs `&mut ui`), then paint from the same positions.
+        let mut dragged = None;
+        let mut nodes = Vec::with_capacity(self.nodes.len());
+        for (i, &q) in self.nodes.iter().enumerate() {
+            let hit = Rect::from_center_size(at(q), vec2(32.0, 32.0));
+            let nr = ui.interact(hit, base.with(("node", i)), Sense::drag());
+            if nr.dragged()
+                && let Some(ptr) = ui.input(|s| s.pointer.interact_pos())
+            {
+                dragged = Some((
+                    i,
+                    [
+                        ((ptr.x - plot.left()) / plot.width()).clamp(0.0, 1.0),
+                        ((plot.bottom() - ptr.y) / plot.height()).clamp(0.0, 1.0),
+                    ],
+                ));
+            }
+            nodes.push((at(q), nr));
+        }
+
+        let p = ui.painter();
+        paint_grid(p, plot, self.rows, &skin);
+        if self.line.len() >= 2 {
+            p.add(Shape::line(
+                self.line.iter().copied().map(at).collect(),
+                Stroke::new(1.5_f32, skin.ink),
+            ));
+        }
+        for (pos, nr) in &nodes {
+            if nr.dragged() {
+                p.circle_filled(*pos, 6.0, skin.accent);
+            } else if nr.hovered() {
+                p.circle_filled(*pos, 5.5, skin.ink);
+            } else {
+                p.circle_filled(*pos, 4.5, skin.ink);
+            }
+        }
+
+        NodeDrag {
+            response: resp,
+            dragged,
+        }
     }
 }

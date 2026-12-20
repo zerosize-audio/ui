@@ -19,6 +19,12 @@ pub enum Icon {
     Up,
     /// Small filled triangle pointing down: move down, decrement, open a list.
     Down,
+    /// Thin chevron pointing left: step back.
+    Left,
+    /// Thin chevron pointing right: step forward.
+    Right,
+    /// Diagonal cross: close a popover.
+    Close,
 }
 
 impl Icon {
@@ -70,6 +76,20 @@ impl Icon {
                     pts.reverse();
                 }
                 painter.add(Shape::convex_polygon(pts, color, Stroke::NONE));
+            }
+            Self::Left | Self::Right => {
+                let dir = if self == Self::Left { -1.0 } else { 1.0 };
+                let (w, h) = (Self::SIZE * 0.25, Self::SIZE * 0.5);
+                let stroke = Stroke::new(1.3_f32, color);
+                let tip = Pos2::new(c.x + dir * w, c.y);
+                painter.line_segment([Pos2::new(c.x - dir * w, c.y - h), tip], stroke);
+                painter.line_segment([tip, Pos2::new(c.x - dir * w, c.y + h)], stroke);
+            }
+            Self::Close => {
+                let r = Self::SIZE * 0.5;
+                let stroke = Stroke::new(1.3_f32, color);
+                painter.line_segment([c + vec2(-r, -r), c + vec2(r, r)], stroke);
+                painter.line_segment([c + vec2(r, -r), c + vec2(-r, r)], stroke);
             }
         }
     }
