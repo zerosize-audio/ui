@@ -34,6 +34,9 @@ fn step_value(v: i32, d: i32, lo: i32, hi: i32, wrap: bool) -> i32 {
 /// wheel ±1, Alt-click resets to [`default`](Self::default) (else `stored`, else the range
 /// start), double-click types (Enter sets, Escape cancels). Ink, and accent while dragged or
 /// while the value differs from [`stored`](Self::stored).
+///
+/// With [`list`](Self::list) a click on the value opens a [`PopupList`] of every value to pick
+/// from; a second click closes it. A drag or a double-click does not open it.
 #[must_use = "add it with `ui.add(...)`"]
 pub struct Numeral<'a> {
     value: &'a mut i32,
@@ -45,6 +48,9 @@ pub struct Numeral<'a> {
     format: Option<&'a dyn Fn(i32) -> String>,
     parse: Option<entry::Reader<'a>>,
     id_salt: Option<egui::Id>,
+    list: Option<usize>,
+    list_row_h: f32,
+    list_within: Option<Rect>,
 }
 
 impl<'a> Numeral<'a> {
@@ -60,6 +66,9 @@ impl<'a> Numeral<'a> {
             format: None,
             parse: None,
             id_salt: None,
+            list: None,
+            list_row_h: PopupList::ROW_H,
+            list_within: None,
         }
     }
     /// Default font size: 96 pt mono.
@@ -103,9 +112,51 @@ impl<'a> Numeral<'a> {
         self.id_salt = Some(egui::Id::new(salt));
         self
     }
+    /// Open a [`PopupList`] of every value, in columns of `rows`, on a click on the value.
+    /// Named by [`id_salt`](Self::id_salt), for [`Numeral::set_list_open`].
+    pub fn list(mut self, rows: usize) -> Self {
+        self.list = Some(rows.max(1));
+        self
+    }
+    /// Row height of the list. Defaults to [`PopupList::ROW_H`].
+    pub fn list_row_height(mut self, h: f32) -> Self {
+        self.list_row_h = h;
+        self
+    }
+    /// Keep the list inside `bounds` (see [`PopupList::within`]).
+    pub fn list_within(mut self, bounds: Rect) -> Self {
+        self.list_within = Some(bounds);
+        self
+    }
+
+    /// The id of the list of the numeral with `id_salt`.
+    #[must_use]
+    pub fn list_id(id_salt: impl std::hash::Hash) -> egui::Id {
+        numeral_list_id_of(egui::Id::new(id_salt))
+    }
+
+    /// Open or close the list of the numeral with `id_salt`, as a click on its value would.
+    pub fn set_list_open(ctx: &egui::Context, id_salt: impl std::hash::Hash, open: bool) {
+        PopupList::set_open(ctx, Self::list_id(id_salt), open);
+    }
+
+    /// Whether the list of the numeral with `id_salt` is open.
+    #[must_use]
+    pub fn list_open(ctx: &egui::Context, id_salt: impl std::hash::Hash) -> bool {
+        PopupList::is_open(ctx, Self::list_id(id_salt))
+    }
+}
+
+/// The list id of a numeral whose salt is already an id.
+fn numeral_list_id_of(salt: egui::Id) -> egui::Id {
+    egui::Id::new("zs-numeral-list").with(salt)
 }
 
 impl Widget for Numeral<'_> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one numeral's gestures, typed field and list, kept together so they read as one widget"
+    )]
     fn ui(self, ui: &mut Ui) -> Response {
         let skin = Skin::current(ui.ctx());
         let (lo, hi) = (*self.range.start(), *self.range.end());
@@ -187,6 +238,36 @@ impl Widget for Numeral<'_> {
         if let Some(v) = entry::show(ui, key, text_rect, &read) {
             *self.value = v;
         }
+
+        if let Some(rows) = self.list {
+            let list_id = numeral_list_id_of(self.id_salt.unwrap_or(egui::Id::NULL));
+            let mut shown = PopupList::is_open(ui.ctx(), list_id);
+            if resp.clicked() && !alt && !resp.double_clicked() {
+                shown = !shown;
+            }
+            // The typed field takes the list's place (a double-click's first click opened it).
+            if entry::is_open(ui.ctx(), key) {
+                shown = false;
+            }
+            if shown {
+                let items: Vec<String> = (lo..=hi).map(fmt).collect();
+                let current = usize::try_from(*self.value - lo).ok();
+                let mut list = PopupList::new(list_id, &items)
+                    .current(current)
+                    .rows(rows)
+                    .row_height(self.list_row_h);
+                if let Some(bounds) = self.list_within {
+                    list = list.within(bounds);
+                }
+                let shown_list = list.show(ui, text_rect);
+                if let Some(k) = shown_list.picked {
+                    *self.value = i32::try_from(k).map_or(hi, |k| lo.saturating_add(k).min(hi));
+                }
+                shown = !shown_list.close;
+            }
+            PopupList::set_open(ui.ctx(), list_id, shown);
+        }
+
         if *self.value != before {
             resp.mark_changed();
         }

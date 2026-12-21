@@ -6,7 +6,7 @@ use egui::{
     Color32, Context, Event, FullOutput, Key, Modifiers, PointerButton, Pos2, RawInput, Rect,
     Shape, vec2,
 };
-use zerosize_ui::{PopupList, Skin, Stepper};
+use zerosize_ui::{Numeral, PopupList, Skin, Stepper, Type};
 
 struct Screen {
     ctx: Context,
@@ -353,4 +353,136 @@ fn a_fitted_stepper_is_as_wide_as_its_value_and_draws_a_list_mark() {
         rects[0].width() > plain.width() - 18.0 - 1.0,
         "the mark adds a cell"
     );
+}
+
+/// A wave numeral with a list of three rows, at the top-left.
+fn numeral(ui: &mut egui::Ui, v: &mut i32) {
+    let _ = ui.add(
+        Numeral::new(v, 0..=5)
+            .format(&wave)
+            .style(Type::VALUE_SM)
+            .list(3)
+            .id_salt("note"),
+    );
+}
+
+/// The centre of the value a numeral at the top-left draws.
+fn numeral_at(s: &mut Screen, v: i32) -> Pos2 {
+    let mut v = v;
+    let out = s.idle(|ui| numeral(ui, &mut v));
+    find(&out, &wave(v)).expect("the value").0.center()
+}
+
+#[test]
+fn a_numeral_list_opens_on_a_click_and_a_pick_sets_the_value() {
+    let mut s = Screen::new();
+    let mut v = 0;
+    let at = numeral_at(&mut s, v);
+    click(&mut s, at, |ui| numeral(ui, &mut v));
+    assert!(Numeral::list_open(&s.ctx, "note"));
+    let out = s.idle(|ui| numeral(ui, &mut v));
+    for w in WAVES {
+        assert!(find(&out, w).is_some(), "{w} listed");
+    }
+    let (noise, _) = find(&out, "NOISE").expect("listed");
+    click(&mut s, noise.center(), |ui| numeral(ui, &mut v));
+    assert_eq!(v, 4);
+    assert!(!Numeral::list_open(&s.ctx, "note"));
+    // A click on the value toggles the list closed again.
+    let at = numeral_at(&mut s, v);
+    click(&mut s, at, |ui| numeral(ui, &mut v));
+    assert!(Numeral::list_open(&s.ctx, "note"));
+    click(&mut s, at, |ui| numeral(ui, &mut v));
+    assert!(!Numeral::list_open(&s.ctx, "note"));
+    // The list can be opened from outside, as a click would.
+    Numeral::set_list_open(&s.ctx, "note", true);
+    let out = s.idle(|ui| numeral(ui, &mut v));
+    assert!(find(&out, "SINE").is_some());
+}
+
+#[test]
+fn a_numeral_drag_moves_the_value_and_opens_no_list() {
+    let mut s = Screen::new();
+    let mut v = 0;
+    let p = numeral_at(&mut s, v);
+    s.frame(
+        vec![Event::PointerMoved(p), press(p, true, Modifiers::NONE)],
+        Modifiers::NONE,
+        |ui| numeral(ui, &mut v),
+    );
+    for dy in [-30.0, -60.0] {
+        let to = p + vec2(0.0, dy);
+        s.frame(vec![Event::PointerMoved(to)], Modifiers::NONE, |ui| {
+            numeral(ui, &mut v);
+        });
+    }
+    let end = p + vec2(0.0, -60.0);
+    s.frame(
+        vec![press(end, false, Modifiers::NONE)],
+        Modifiers::NONE,
+        |ui| {
+            numeral(ui, &mut v);
+        },
+    );
+    assert_ne!(v, 0, "dragged up");
+    assert!(!Numeral::list_open(&s.ctx, "note"));
+}
+
+#[test]
+fn a_numeral_double_click_types_instead_of_listing() {
+    let mut s = Screen::new();
+    let mut v = 0;
+    let at = numeral_at(&mut s, v);
+    double_click(&mut s, at, |ui| numeral(ui, &mut v));
+    assert!(
+        !Numeral::list_open(&s.ctx, "note"),
+        "the field takes the list's place"
+    );
+    s.frame(vec![Event::Text("SQUARE".into())], Modifiers::NONE, |ui| {
+        numeral(ui, &mut v);
+    });
+    s.frame(vec![key(Key::Enter)], Modifiers::NONE, |ui| {
+        numeral(ui, &mut v);
+    });
+    assert_eq!(v, 2);
+}
+
+#[test]
+fn an_alt_click_on_a_numeral_resets_and_opens_no_list() {
+    let mut s = Screen::new();
+    let mut v = 4;
+    let draw = |ui: &mut egui::Ui, v: &mut i32| {
+        let _ = ui.add(
+            Numeral::new(v, 0..=5)
+                .format(&wave)
+                .style(Type::VALUE_SM)
+                .default(1)
+                .list(3)
+                .id_salt("note"),
+        );
+    };
+    let at = numeral_at(&mut s, v);
+    let alt = Modifiers::ALT;
+    s.frame(
+        vec![Event::PointerMoved(at), press(at, true, alt)],
+        alt,
+        |ui| draw(ui, &mut v),
+    );
+    s.frame(vec![press(at, false, alt)], alt, |ui| draw(ui, &mut v));
+    assert_eq!(v, 1);
+    assert!(!Numeral::list_open(&s.ctx, "note"));
+}
+
+#[test]
+fn a_numeral_without_a_list_opens_none_on_a_click() {
+    let mut s = Screen::new();
+    let mut v = 0;
+    let draw = |ui: &mut egui::Ui, v: &mut i32| {
+        let _ = ui.add(Numeral::new(v, 0..=5).format(&wave).style(Type::VALUE_SM));
+    };
+    let out = s.idle(|ui| draw(ui, &mut v));
+    let at = find(&out, "SAW").expect("the value").0.center();
+    click(&mut s, at, |ui| draw(ui, &mut v));
+    let out = s.idle(|ui| draw(ui, &mut v));
+    assert!(find(&out, "NOISE").is_none());
 }
