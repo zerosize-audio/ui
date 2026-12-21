@@ -92,6 +92,7 @@ pub struct StepGrid<'a> {
     cell: &'a dyn Fn(usize, usize) -> Cell,
     beat: usize,
     end: Option<usize>,
+    marker: Option<usize>,
     text: Option<&'a dyn Fn(usize, usize) -> String>,
     parse: Option<RowReader<'a>>,
     id_salt: Option<egui::Id>,
@@ -116,6 +117,7 @@ impl<'a> StepGrid<'a> {
             cell,
             beat: 4,
             end: None,
+            marker: None,
             text: None,
             parse: None,
             id_salt: None,
@@ -130,6 +132,12 @@ impl<'a> StepGrid<'a> {
     /// start.
     pub fn end(mut self, cols: Option<usize>) -> Self {
         self.end = cols;
+        self
+    }
+    /// Tints column `col` behind the cells, the full grid height, in the accent at 20 % alpha.
+    /// `None` (the default) tints nothing; a column past the last draws nothing.
+    pub fn marker(mut self, col: Option<usize>) -> Self {
+        self.marker = col;
         self
     }
     /// The text a double-click opens the cell's field with.
@@ -301,6 +309,11 @@ impl<'a> StepGrid<'a> {
             rect.width() / cols.max(1) as f32,
             rect.height() / rows.max(1) as f32,
         );
+        if let Some(c) = self.marker.filter(|&c| c < cols) {
+            let left = rect.left() + c as f32 * cw;
+            let column = Rect::from_min_max(pos2(left, rect.top()), pos2(left + cw, rect.bottom()));
+            p.rect_filled(column, CornerRadius::ZERO, skin.accent.gamma_multiply(0.2));
+        }
         for r in 1..rows {
             let y = rect.top() + r as f32 * ch;
             p.line_segment(

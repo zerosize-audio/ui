@@ -1,5 +1,6 @@
 //! Drives real egui frames over a `StepGrid` and a `NumberField` with pointer and key events.
 
+use egui::epaint::{ClippedShape, RectShape, Shape};
 use egui::{Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
 use zerosize_ui::{Cell, GridEvent, NumberField, PopupList, Skin, StepGrid};
 
@@ -20,7 +21,7 @@ impl Screen {
         events: Vec<Event>,
         modifiers: Modifiers,
         mut draw: impl FnMut(&mut egui::Ui),
-    ) {
+    ) -> Vec<ClippedShape> {
         let raw = RawInput {
             time: Some(self.time),
             modifiers,
@@ -29,11 +30,13 @@ impl Screen {
             ..RawInput::default()
         };
         self.time += 0.05;
-        let _ = self.ctx.run(raw, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| draw(ui));
-        });
+        self.ctx
+            .run(raw, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| draw(ui));
+            })
+            .shapes
     }
 
     fn idle(&mut self, draw: impl FnMut(&mut egui::Ui)) {
@@ -93,6 +96,32 @@ fn grid(ui: &mut egui::Ui, out: &mut Vec<GridEvent>, hovered: &mut Option<(usize
         .show_at(ui, area());
     out.extend(res.events);
     *hovered = res.hovered;
+}
+
+/// Every filled rect in `shapes`, looking into nested shape lists.
+fn filled_rects(shapes: &[ClippedShape]) -> Vec<RectShape> {
+    fn walk(shape: &Shape, out: &mut Vec<RectShape>) {
+        match shape {
+            Shape::Rect(r) => out.push(r.clone()),
+            Shape::Vec(list) => list.iter().for_each(|s| walk(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+/// One frame of an empty test grid with its column `marker` set; the frame's shapes.
+fn marked_frame(s: &mut Screen, marker: Option<usize>) -> Vec<ClippedShape> {
+    let cell = |_: usize, _: usize| Cell::Empty;
+    s.frame(vec![], Modifiers::NONE, |ui| {
+        let _ = StepGrid::new(4, 8, &cell)
+            .marker(marker)
+            .show_at(ui, area());
+    })
 }
 
 /// Runs `events` through one grid frame, with the modifiers they carry.
@@ -785,4 +814,33 @@ fn a_press_on_a_popup_list_over_the_grid_picks_and_is_not_a_press() {
     );
     assert!(picked.is_some(), "the press picked an item of the list");
     assert_eq!(out, vec![], "the press on the list reached the grid");
+}
+
+#[test]
+fn a_marker_tints_its_column() {
+    let mut s = Screen::new();
+    let shapes = marked_frame(&mut s, Some(2));
+    let tint = Skin::STUDIO.accent.gamma_multiply(0.2);
+    assert_eq!(tint.a(), 51, "the tint is the accent at 20 % alpha");
+    let column: Vec<_> = filled_rects(&shapes)
+        .into_iter()
+        .filter(|r| r.fill == tint)
+        .map(|r| r.rect)
+        .collect();
+    assert_eq!(
+        column,
+        vec![Rect::from_min_max(
+            Pos2::new(80.0, 0.0),
+            Pos2::new(120.0, 160.0)
+        )],
+        "column 2 is tinted over the grid's full height"
+    );
+}
+
+#[test]
+fn no_marker_tints_nothing() {
+    let mut s = Screen::new();
+    let shapes = marked_frame(&mut s, None);
+    let tint = Skin::STUDIO.accent.gamma_multiply(0.2);
+    assert!(filled_rects(&shapes).iter().all(|r| r.fill != tint));
 }
