@@ -1,7 +1,7 @@
 //! Drives real egui frames over a `StepGrid` and a `NumberField` with pointer and key events.
 
 use egui::{Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
-use zerosize_ui::{Cell, GridEvent, NumberField, Skin, StepGrid};
+use zerosize_ui::{Cell, GridEvent, NumberField, PopupList, Skin, StepGrid};
 
 struct Screen {
     ctx: Context,
@@ -736,4 +736,53 @@ fn the_field_opens_with_the_text_after_the_frames_edits() {
         Some("new"),
         "the field shows the text as the host edited it"
     );
+}
+
+/// One frame of the test grid with an open popup list whose panel covers cell (1,2): the list
+/// hangs under an anchor just above that cell.
+fn over_list(
+    s: &mut Screen,
+    events: Vec<Event>,
+    out: &mut Vec<GridEvent>,
+    picked: &mut Option<usize>,
+) {
+    let mut hov = None;
+    s.frame(events, Modifiers::NONE, |ui| {
+        grid(ui, out, &mut hov);
+        let c = centre(1, 2);
+        let anchor = Rect::from_min_size(Pos2::new(c.x - 10.0, c.y - 40.0), vec2(20.0, 10.0));
+        let items = ["AAAA", "BBBB", "CCCC"];
+        let shown = PopupList::new(egui::Id::new("zs-test-list"), &items)
+            .rows(3)
+            .show(ui, anchor);
+        if shown.picked.is_some() {
+            *picked = shown.picked;
+        }
+    });
+}
+
+#[test]
+fn a_press_on_a_popup_list_over_the_grid_picks_and_is_not_a_press() {
+    let mut s = Screen::new();
+    let (mut out, mut picked) = (vec![], None);
+    let p = centre(1, 2);
+    for _ in 0..2 {
+        over_list(&mut s, vec![], &mut out, &mut picked);
+    }
+    over_list(&mut s, vec![Event::PointerMoved(p)], &mut out, &mut picked);
+    over_list(&mut s, vec![], &mut out, &mut picked);
+    over_list(
+        &mut s,
+        vec![press(p, true, Modifiers::NONE)],
+        &mut out,
+        &mut picked,
+    );
+    over_list(
+        &mut s,
+        vec![press(p, false, Modifiers::NONE)],
+        &mut out,
+        &mut picked,
+    );
+    assert!(picked.is_some(), "the press picked an item of the list");
+    assert_eq!(out, vec![], "the press on the list reached the grid");
 }

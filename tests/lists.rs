@@ -183,6 +183,8 @@ fn a_popup_list_shows_every_item_in_columns_and_picks() {
             .show(ui, anchor);
         got.set(Some(r));
     };
+    // An egui area sizes itself unseen on its first frame, so the list shows from the second.
+    s.idle(&mut draw);
     let out = s.idle(&mut draw);
     let skin = Skin::STUDIO;
     let (saw, _) = find(&out, "SAW").expect("listed");

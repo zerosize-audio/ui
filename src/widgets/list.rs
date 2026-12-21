@@ -21,6 +21,10 @@ const TEXT_INSET: f32 = 10.0;
 /// an item picks it; a pick, Escape or a click outside the panel and the anchor closes the
 /// list. The panel takes every click inside it, so nothing under it reacts.
 ///
+/// The panel is an egui [`Area`](egui::Area) on the foreground, so a widget that checks which
+/// layer is on top (a [`StepGrid`](crate::StepGrid)) leaves its clicks alone. Like any area it
+/// sizes itself unseen on the frame it first opens, and shows from the next.
+///
 /// The list does not remember whether it is open: keep that yourself, or use
 /// [`PopupList::is_open`] / [`PopupList::set_open`] with the list's id.
 /// [`Stepper::list`](crate::Stepper::list) wires one to a stepper.
@@ -162,47 +166,58 @@ impl<'a, S: AsRef<str>> PopupList<'a, S> {
             min.y = (anchor.min.y - GAP - size.y).max(bounds.top());
         }
         let panel = Rect::from_min_size(min, size);
-        let layer = egui::LayerId::new(egui::Order::Foreground, self.id);
-        let list = ui.new_child(egui::UiBuilder::new().layer_id(layer).max_rect(panel));
-        // The panel takes clicks, so none reach the page underneath.
-        let _ = list.interact(panel, self.id.with("zs-list-panel"), Sense::click());
-        let p = list.painter();
-        p.rect(
-            panel,
-            CornerRadius::same(metrics::RADIUS_LG),
-            skin.ground,
-            Stroke::new(1.0_f32, skin.line_hi()),
-            StrokeKind::Inside,
-        );
-        let mut picked = None;
-        for (k, text) in self.items.iter().enumerate() {
-            let (col, row) = (k / self.rows, k % self.rows);
-            let cell = Rect::from_min_size(
-                Pos2::new(
-                    panel.min.x + PAD + col as f32 * col_w,
-                    panel.min.y + PAD + row as f32 * self.row_h,
-                ),
-                vec2(col_w - 4.0, self.row_h),
-            );
-            let r = list.interact(cell, self.id.with(("zs-list-item", k)), Sense::click());
-            let chosen = self.current == Some(k);
-            if chosen {
-                p.rect_filled(cell, CornerRadius::same(metrics::RADIUS_MD), skin.press());
-            } else if r.hovered() {
-                p.rect_filled(cell, CornerRadius::same(metrics::RADIUS_MD), skin.field());
-            }
-            paint_tracked(
-                p,
-                Pos2::new(cell.min.x + TEXT_INSET, cell.center().y),
-                Align2::LEFT_CENTER,
-                text.as_ref(),
-                self.style,
-                if chosen { skin.accent } else { skin.ink },
-            );
-            if r.clicked() {
-                picked = Some(k);
-            }
-        }
+        // An area on the foreground: egui hit-tests areas, so a widget underneath that checks
+        // which layer is on top (a step grid) leaves the list's clicks alone.
+        let area = egui::Area::new(self.id.with("zs-list-area"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(min)
+            .constrain(false)
+            .movable(false)
+            .fade_in(false);
+        let picked = area
+            .show(ui.ctx(), |list| {
+                // The panel takes clicks, so none reach the page underneath.
+                let _ = list.allocate_rect(panel, Sense::click());
+                let p = list.painter();
+                p.rect(
+                    panel,
+                    CornerRadius::same(metrics::RADIUS_LG),
+                    skin.ground,
+                    Stroke::new(1.0_f32, skin.line_hi()),
+                    StrokeKind::Inside,
+                );
+                let mut picked = None;
+                for (k, text) in self.items.iter().enumerate() {
+                    let (col, row) = (k / self.rows, k % self.rows);
+                    let cell = Rect::from_min_size(
+                        Pos2::new(
+                            panel.min.x + PAD + col as f32 * col_w,
+                            panel.min.y + PAD + row as f32 * self.row_h,
+                        ),
+                        vec2(col_w - 4.0, self.row_h),
+                    );
+                    let r = list.interact(cell, self.id.with(("zs-list-item", k)), Sense::click());
+                    let chosen = self.current == Some(k);
+                    if chosen {
+                        p.rect_filled(cell, CornerRadius::same(metrics::RADIUS_MD), skin.press());
+                    } else if r.hovered() {
+                        p.rect_filled(cell, CornerRadius::same(metrics::RADIUS_MD), skin.field());
+                    }
+                    paint_tracked(
+                        p,
+                        Pos2::new(cell.min.x + TEXT_INSET, cell.center().y),
+                        Align2::LEFT_CENTER,
+                        text.as_ref(),
+                        self.style,
+                        if chosen { skin.accent } else { skin.ink },
+                    );
+                    if r.clicked() {
+                        picked = Some(k);
+                    }
+                }
+                picked
+            })
+            .inner;
         let escape = ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let outside = ui.input(|i| {
             i.pointer.any_click()
