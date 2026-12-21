@@ -414,8 +414,10 @@ impl<'a> Stepper<'a> {
         self.height = h;
         self
     }
-    /// Size the value cell to the value shown, not the widest of the range's ends: for
-    /// names of very different lengths in running text (the next chevron follows the name).
+    /// Size the value cell to the value shown, left-aligned, so the next chevron follows the
+    /// name: for names of very different lengths in running text. Without it the cell is as
+    /// wide as the widest value of the range (every value of a range under 256 long), and the
+    /// value is centred in it, so the chevrons stay put as the value changes.
     pub fn fit_value(mut self, fit: bool) -> Self {
         self.fit = fit;
         self
@@ -479,13 +481,17 @@ impl Widget for Stepper<'_> {
         } else {
             tracked_width(ui.painter(), Type::CAPTION, self.caption) + CAPTION_GAP
         };
+        let widest = |vs: &mut dyn Iterator<Item = i32>| {
+            vs.map(|v| tracked_width(ui.painter(), style, &fmt(v)))
+                .fold(0.0, f32::max)
+        };
         let val_w = if self.fit {
             tracked_width(ui.painter(), style, &fmt(*self.value))
+        } else if i64::from(hi) - i64::from(lo) < 256 {
+            // Every value of a small range, so the cell (and the chevrons) never move.
+            widest(&mut (lo..=hi).chain([*self.value]))
         } else {
-            [lo, hi, *self.value]
-                .into_iter()
-                .map(|v| tracked_width(ui.painter(), style, &fmt(v)))
-                .fold(0.0, f32::max)
+            widest(&mut [lo, hi, *self.value].into_iter())
         };
         // The list mark stays small whatever the chevrons' size.
         let mark_w = if self.list.is_some() { CHEVRON_W } else { 0.0 };
@@ -541,14 +547,14 @@ impl Widget for Stepper<'_> {
         }
         if !open {
             let col = if self.accent { skin.accent } else { skin.ink };
-            paint_tracked(
-                ui.painter(),
-                value_r.left_center(),
-                Align2::LEFT_CENTER,
-                &fmt(*self.value),
-                style,
-                col,
-            );
+            // A fitted cell is the text, so it starts at its left edge; otherwise the value sits
+            // in the middle of its cell, between the chevrons.
+            let (at, align) = if self.fit {
+                (value_r.left_center(), Align2::LEFT_CENTER)
+            } else {
+                (value_r.center(), Align2::CENTER_CENTER)
+            };
+            paint_tracked(ui.painter(), at, align, &fmt(*self.value), style, col);
         }
 
         // While the typed field is open it takes the value: no chevron click or wheel step.

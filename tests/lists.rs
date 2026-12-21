@@ -347,13 +347,19 @@ fn a_fitted_stepper_is_as_wide_as_its_value_and_draws_a_list_mark() {
         rects[1].width() > rects[0].width(),
         "TRIANGLE is wider than SAW"
     );
-    // Without fitting, the widest of the ends and the value.
+    // The same fitted stepper without a list: the mark is the one cell between them.
     let mut v = 0;
     let mut plain = Rect::NOTHING;
-    s.idle(|ui| plain = ui.add(Stepper::new(&mut v, 0..=5).format(&wave)).rect);
+    s.idle(|ui| {
+        plain = ui
+            .add(Stepper::new(&mut v, 0..=5).format(&wave).fit_value(true))
+            .rect;
+    });
     assert!(
-        rects[0].width() > plain.width() - 18.0 - 1.0,
-        "the mark adds a cell"
+        (rects[0].width() - plain.width() - 18.0).abs() < 1.0,
+        "the mark adds a cell: {} vs {}",
+        rects[0].width(),
+        plain.width()
     );
 }
 

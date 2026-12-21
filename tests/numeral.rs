@@ -1,6 +1,7 @@
 //! Drives real egui frames with pointer, wheel and key events and checks what the numeral and
 //! the stepper do.
 
+use egui::epaint::{ClippedShape, Shape};
 use egui::{Context, Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
 use zerosize_ui::{Numeral, Skin, Stepper, Type, tracked_width};
 
@@ -21,7 +22,7 @@ impl Screen {
         events: Vec<Event>,
         modifiers: Modifiers,
         mut draw: impl FnMut(&mut egui::Ui),
-    ) {
+    ) -> Vec<ClippedShape> {
         let raw = RawInput {
             time: Some(self.time),
             modifiers,
@@ -30,11 +31,13 @@ impl Screen {
             ..RawInput::default()
         };
         self.time += 0.05;
-        let _ = self.ctx.run(raw, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| draw(ui));
-        });
+        self.ctx
+            .run(raw, |ctx| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ctx, |ui| draw(ui));
+            })
+            .shapes
     }
 
     fn idle(&mut self, draw: impl FnMut(&mut egui::Ui)) {
@@ -381,4 +384,78 @@ fn a_numeral_reads_typed_text_with_its_parse() {
         zerosize_ui::entry::read("60", 0, 127, &note),
         "without parse the formatted values read the text, as before"
     );
+}
+
+/// A stepper over the mode names 0..=7 (`UP` is 0, `UP&DOWN` 2, `NOTE-ORDER` 4).
+fn mode_stepper(ui: &mut egui::Ui, v: &mut i32, out: &mut Rect) {
+    const NAMES: [&str; 8] = [
+        "UP",
+        "DOWN",
+        "UP&DOWN",
+        "RANDOM",
+        "NOTE-ORDER",
+        "RHYTHM",
+        "PHRASE",
+        "AUTO",
+    ];
+    let fmt = |v: i32| NAMES[v as usize].to_owned();
+    *out = ui.add(Stepper::new(v, 0..=7).format(&fmt).default(0)).rect;
+}
+
+#[test]
+fn stepper_width_does_not_change_with_the_value() {
+    let mut s = Screen::new();
+    let (mut v, mut rect) = (0, Rect::NOTHING);
+    s.idle(|ui| mode_stepper(ui, &mut v, &mut rect));
+    let width_at_up = rect.width();
+    for value in [2, 4] {
+        v = value;
+        s.idle(|ui| mode_stepper(ui, &mut v, &mut rect));
+        assert!(
+            (rect.width() - width_at_up).abs() < f32::EPSILON,
+            "value {value} is {} wide, value 0 is {width_at_up}",
+            rect.width()
+        );
+    }
+}
+
+#[test]
+fn stepper_value_is_centred_between_the_chevrons() {
+    let mut s = Screen::new();
+    let (mut v, mut rect) = (0, Rect::NOTHING);
+    let shapes = s.frame(vec![], Modifiers::NONE, |ui| {
+        mode_stepper(ui, &mut v, &mut rect);
+    });
+    // The value's glyphs are the text drawn inside the widget, in order.
+    let mut glyphs = Vec::new();
+    for shape in &shapes {
+        collect_text(&shape.shape, &mut glyphs);
+    }
+    let inside: Vec<_> = glyphs
+        .into_iter()
+        .filter(|(_, r)| rect.contains_rect(*r))
+        .collect();
+    let drawn: String = inside.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(drawn, "UP", "the value's text is drawn");
+    let text = inside
+        .iter()
+        .fold(Rect::NOTHING, |acc, (_, r)| acc.union(*r));
+    assert!(
+        (text.center().x - rect.center().x).abs() <= 1.0,
+        "text centre x {} is not the cell centre {}",
+        text.center().x,
+        rect.center().x
+    );
+}
+
+/// Every text drawn in `shape`, with its rect, looking into nested shape lists.
+fn collect_text(shape: &Shape, out: &mut Vec<(String, Rect)>) {
+    match shape {
+        Shape::Text(t) => out.push((
+            t.galley.text().to_owned(),
+            t.galley.rect.translate(t.pos.to_vec2()),
+        )),
+        Shape::Vec(v) => v.iter().for_each(|s| collect_text(s, out)),
+        _ => {}
+    }
 }
