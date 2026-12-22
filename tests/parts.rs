@@ -530,3 +530,99 @@ fn a_level_meter_marks_its_scale_and_its_peak() {
     });
     assert!(dot, "an accent peak dot");
 }
+
+#[test]
+fn an_error_notice_reports_its_dismiss_click() {
+    let mut s = Screen::new();
+    let mut dismissed = 0;
+    let mut draw = |ui: &mut egui::Ui| {
+        if zerosize_ui::Notice::error("loop.wav: not an audio file")
+            .width(400.0)
+            .show(ui)
+            .dismissed
+        {
+            dismissed += 1;
+        }
+    };
+    let out = s.idle(&mut draw);
+    let (msg, _) = find(&out, "loop.wav: not an audio file").expect("message drawn");
+    let (button, _) = find(&out, "DISMISS").expect("button drawn");
+    assert!(
+        msg.right() < button.left(),
+        "the message wraps short of the button"
+    );
+    click(&mut s, button.center(), &mut draw);
+    assert_eq!(dismissed, 1);
+}
+
+#[test]
+fn a_long_error_notice_grows_to_fit_its_message() {
+    let mut s = Screen::new();
+    let mut heights = Vec::new();
+    for text in ["short", &"a long message that wraps ".repeat(8)] {
+        s.idle(|ui| {
+            heights.push(
+                zerosize_ui::Notice::error(text)
+                    .width(400.0)
+                    .show(ui)
+                    .response
+                    .rect
+                    .height(),
+            );
+        });
+    }
+    assert!((heights[0] - 48.0).abs() < 0.5, "{heights:?}");
+    assert!(heights[1] > heights[0] + 30.0, "{heights:?}");
+}
+
+#[test]
+fn a_busy_notice_shows_its_caption_and_keeps_repainting() {
+    let mut s = Screen::new();
+    let out = s.idle(|ui| {
+        let r = zerosize_ui::Notice::busy("WORKING...").show(ui);
+        assert!(!r.dismissed);
+    });
+    assert!(find(&out, "WORKING...").is_some());
+    assert!(
+        out.viewport_output
+            .values()
+            .any(|v| v.repaint_delay == std::time::Duration::ZERO)
+    );
+}
+
+#[test]
+fn a_memory_grid_marks_the_current_cell_and_dims_unused_ones() {
+    let mut s = Screen::new();
+    let skin = Skin::STUDIO;
+    let value = |i: usize| (i * 10).to_string();
+    let area = Rect::from_min_size(Pos2::new(10.0, 10.0), vec2(600.0, 200.0));
+    let out = s.idle(|ui| {
+        zerosize_ui::MemoryGrid::new(32, 16, &value)
+            .len(5)
+            .current(Some(4))
+            .live(true)
+            .show_at(ui, area);
+    });
+    let grid = zerosize_ui::MemoryGrid::new(32, 16, &value);
+    let (r, used) = find(&out, "10").expect("cell 2 drawn");
+    assert!(grid.cell_rect(area, 1).contains(r.center()));
+    assert_eq!(used, skin.ink);
+    assert_eq!(find(&out, "40").expect("current cell").1, skin.accent);
+    assert_ne!(find(&out, "50").expect("unused cell").1, skin.ink);
+    assert!(find(&out, "032").is_some(), "cells are numbered from 1");
+    assert!(find(&out, "EMPTY").is_none());
+    assert!(grid.cell_rect(area, 31).max.x <= area.right() - 13.9);
+}
+
+#[test]
+fn an_unused_memory_grid_says_so() {
+    let mut s = Screen::new();
+    let value = |_: usize| "0".to_string();
+    let area = Rect::from_min_size(Pos2::new(10.0, 10.0), vec2(600.0, 200.0));
+    let out = s.idle(|ui| {
+        zerosize_ui::MemoryGrid::new(32, 16, &value)
+            .len(0)
+            .show_at(ui, area);
+    });
+    assert!(find(&out, "EMPTY").is_some());
+}

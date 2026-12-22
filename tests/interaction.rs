@@ -144,6 +144,34 @@ fn alt_click_resets_and_wheel_steps() {
 }
 
 #[test]
+fn a_wheel_notch_moves_a_fine_knob_by_its_step() {
+    let mut s = Screen::new();
+    let mut v = 500;
+    let c = KNOB_CENTRE;
+    let fine = |ui: &mut egui::Ui, v: &mut i32| {
+        ui.add(Knob::new(v, 0..=1000).wheel_step(20));
+    };
+    s.frame(vec![Event::PointerMoved(c)], Modifiers::NONE, |ui| {
+        fine(ui, &mut v);
+    });
+    for dy in [40.0, -40.0, -40.0] {
+        s.frame(
+            vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, dy),
+                modifiers: Modifiers::NONE,
+            }],
+            Modifiers::NONE,
+            |ui| fine(ui, &mut v),
+        );
+        for _ in 0..10 {
+            s.idle(|ui| fine(ui, &mut v));
+        }
+    }
+    assert_eq!(v, 480);
+}
+
+#[test]
 fn double_click_types_a_value() {
     let mut s = Screen::new();
     let mut v = 62;

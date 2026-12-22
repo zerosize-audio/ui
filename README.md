@@ -104,7 +104,7 @@ Both keep the scale within 0.6–2.5× of the design. A plugin with its own rang
 
 | Widget | What |
 |---|---|
-| `Knob` | value ring, `Large` 112 / `Medium` 88 / `Small` 64 / `Mini` 20; arc turns accent when dragged or ≠ `stored`; `show_at` places it at a fixed rect, `entry_at` moves its typed field; `parse` reads typed text with the plugin's own reader, `overrange` shows a stored value past the range as it is |
+| `Knob` | value ring, `Large` 112 / `Medium` 88 / `Small` 64 / `Mini` 20; arc turns accent when dragged or ≠ `stored`; `show_at` places it at a fixed rect, `entry_at` moves its typed field; `parse` reads typed text with the plugin's own reader, `overrange` shows a stored value past the range as it is, `wheel_step` sets how far a wheel notch moves a fine range |
 | `Button` | 36 px outlined; `strong` for the primary action; `Icon::Dice / Stop / Play` |
 | `Capsule` | pill toggle with LED, for engine-wide switches in the header; `width` (with `Capsule::width_for`) keeps a row still when the text changes (START / STOP) |
 | `Segment` | inline options, accent underline on the chosen one, optional caption |
@@ -132,6 +132,8 @@ Both keep the scale within 0.6–2.5× of the design. A plugin with its own rang
 | `Slider` | bipolar amount on a 2 px track, accent from the origin to the value, value cell on the right (modulation amounts) |
 | `StepBar` | a sequencer step: a box filled to the value, value above, number below; words for values past the range (RST), a dimmed rest (OFF) that right-click toggles |
 | `StepGrid` | rows × columns of `Cell`s (`Fill`, `Bar`, `Tie`, `Empty`) for step sequencers and patterns; drag paints, Alt-click resets, wheel steps, double-click types a cell (`text`, `parse`); `beat` rules, `end` dims the columns past it; `show_at` places it at a fixed rect |
+| `MemoryGrid` | read-only numbered cells along the rows (a sequencer's step memory): cells past `len` dimmed, the `current` one in accent and washed while `live`, `empty` text over an unused grid |
+| `Notice` | a status line across a panel: `error` (danger wash, wrapped message, DISMISS) or `busy` (spinner and a caption) |
 | `NodeGraph` | dotted-grid plot with draggable breakpoints (envelope editing) |
 | `Knob::origin` | bipolar arc from a centre value (pan, ±dB trim) |
 | `paint_ring`, `paint_empty_ring` | the knob's ring for controls with their own gestures; an empty slot |

@@ -66,7 +66,8 @@ pub enum KnobStyle {
 /// The arc and dot are ink, and turn **accent** while dragged and whenever the value differs
 /// from [`stored`](Self::stored): the screen shows what has been edited.
 ///
-/// Gestures: drag ↕ (220 px per range; Shift fine, 900 px), wheel ±1, Alt-click resets to
+/// Gestures: drag ↕ (220 px per range; Shift fine, 900 px), wheel ±1 (or
+/// [`wheel_step`](Self::wheel_step)), Alt-click resets to
 /// [`default`](Self::default), double-click types (Enter sets, Escape cancels).
 ///
 /// The returned [`Response`] reports `changed()`; with nih-plug, wrap edits in
@@ -98,6 +99,7 @@ pub struct Knob<'a> {
     id_salt: Option<egui::Id>,
     entry_at: Option<egui::Rect>,
     overrange: bool,
+    wheel_step: i32,
 }
 
 impl<'a> Knob<'a> {
@@ -118,11 +120,18 @@ impl<'a> Knob<'a> {
             id_salt: None,
             entry_at: None,
             overrange: false,
+            wheel_step: 1,
         }
     }
     /// Caption under the ring (upper case).
     pub fn label(mut self, label: &'a str) -> Self {
         self.label = label;
+        self
+    }
+    /// How far one wheel notch moves the value (default 1): a fine range standing for a
+    /// continuous parameter (0..=1000) still steps in sensible notches.
+    pub fn wheel_step(mut self, step: i32) -> Self {
+        self.wheel_step = step.max(1);
         self
     }
     /// Encoder id above the ring, e.g. `"E1"`.
@@ -326,7 +335,12 @@ impl Knob<'_> {
                     i.raw_scroll_delta.y
                 });
                 if scroll.abs() > 0.5 {
-                    *self.value = (*self.value + if scroll > 0.0 { 1 } else { -1 }).clamp(lo, hi);
+                    let step = if scroll > 0.0 {
+                        self.wheel_step
+                    } else {
+                        -self.wheel_step
+                    };
+                    *self.value = (*self.value + step).clamp(lo, hi);
                 }
             }
         }

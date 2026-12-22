@@ -10,6 +10,7 @@ mod list;
 mod nav;
 mod numeral;
 mod popover;
+mod status;
 
 pub use controls::{
     AmountSlider, Button, Capsule, Icon, Mark, Segment, Slider, Step, patch_stepper,
@@ -31,3 +32,4 @@ pub use list::{ListResponse, PopupList};
 pub use nav::{Header, Readout, Spread, TabBar};
 pub use numeral::{Numeral, Stepper};
 pub use popover::{Key, KeyHit, Popover, PopoverResponse, key_group, settings_row};
+pub use status::{MemoryGrid, Notice, NoticeResponse};
