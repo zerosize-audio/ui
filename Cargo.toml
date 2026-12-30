@@ -10,6 +10,9 @@ keywords = ["egui", "audio", "plugin", "gui", "nih-plug"]
 categories = ["gui", "multimedia::audio"]
 include = ["src/**", "assets/**", "examples/**", "README.md", "Cargo.toml", "LICENSE-*"]
 
+[workspace]
+members = ["dialog"]
+
 [dependencies]
 # Same egui as nih_plug_egui resolves to, so `zerosize_ui` widgets take its `Ui` directly.
 egui = { version = "0.31", default-features = false }

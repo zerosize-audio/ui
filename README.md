@@ -192,6 +192,14 @@ cargo run --release --example snapshot -- docs
 
 This renders the HOME page in every preset, plus Digicore's PLAY and BANK pages, an EDIT page and a page of synth parts, to PNG through a small software rasterizer of egui's own output. Use it to check a new skin, or in CI. `cargo run --example measure` prints where text and controls land, to the quarter pixel.
 
+## File dialogs
+
+`dialog/` is a crate of its own, `zerosize-dialog`. Use its `AsyncFileDialog` (or the blocking `FileDialog`, from a worker thread) in place of [rfd](https://github.com/PolyMeilex/rfd)'s: the methods and results are the same. On macOS it opens the dialog after the current frame, and when macOS has no file panel to give it has `osascript` show the dialog. With rfd alone, each of the two can end the host. On Windows and Linux it is rfd itself.
+
+```toml
+zerosize-dialog = { git = "https://github.com/zerosize-audio/ui", rev = "…" }
+```
+
 ## Fonts and licences
 
 Geist and Geist Mono (SIL OFL 1.1, `assets/fonts/OFL.txt`) are embedded. Code: MIT OR Apache-2.0.
