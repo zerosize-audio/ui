@@ -206,7 +206,7 @@ impl Widget for Button<'_> {
                 color,
             );
         }
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, on, self.text));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, self.text));
         resp
     }
 }
@@ -283,9 +283,7 @@ impl Widget for Capsule<'_> {
             Type::BUTTON,
             if on { skin.ink } else { skin.ink_2() },
         );
-        resp.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, self.text)
-        });
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, self.text));
         resp
     }
 }
@@ -456,7 +454,7 @@ impl Widget for AmountSlider<'_> {
         );
         let mut resp = ui.interact(
             track.expand2(vec2(7.0, 4.0)),
-            ui.id().with(("zs-amount", self.caption)),
+            ui.scope_id().with(("zs-amount", self.caption)),
             Sense::click_and_drag(),
         );
         if (resp.dragged() || resp.clicked())
@@ -531,7 +529,7 @@ pub struct Slider<'a> {
     readout: f32,
     format: Option<&'a dyn Fn(i32) -> String>,
     parse: Option<entry::Reader<'a>>,
-    id_salt: Option<egui::Id>,
+    id_salt: Option<egui::IdSalt>,
 }
 
 impl<'a> Slider<'a> {
@@ -591,8 +589,8 @@ impl<'a> Slider<'a> {
         self
     }
     /// Tell sliders apart (a row index, a parameter number).
-    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
-        self.id_salt = Some(egui::Id::new(salt));
+    pub fn id_salt(mut self, salt: impl egui::AsIdSalt) -> Self {
+        self.id_salt = Some(egui::IdSalt::new(salt));
         self
     }
 }
@@ -611,9 +609,7 @@ impl Widget for Slider<'_> {
             ui.allocate_exact_size(vec2(self.track + cell, Self::HEIGHT), Sense::hover());
         let y = rect.center().y;
         let track = Rect::from_min_size(Pos2::new(rect.left(), y - 1.0), vec2(self.track, 2.0));
-        let base = ui
-            .id()
-            .with(("zs-slider", self.id_salt.unwrap_or(egui::Id::NULL)));
+        let base = ui.scope_id().with(("zs-slider", self.id_salt));
         let mut resp = ui.interact(
             track.expand2(vec2(4.0, 10.0)),
             base,
@@ -645,10 +641,7 @@ impl Widget for Slider<'_> {
                 *self.value = lo + (f * span as f32).round() as i32;
             }
             if resp.hovered() {
-                let scroll = ui.input_mut(|i| {
-                    i.smooth_scroll_delta.y = 0.0;
-                    i.raw_scroll_delta.y
-                });
+                let scroll = super::wheel::take(ui);
                 if scroll.abs() > 0.5 {
                     *self.value = (*self.value + if scroll > 0.0 { 1 } else { -1 }).clamp(lo, hi);
                 }
@@ -724,7 +717,7 @@ pub fn patch_stepper(ui: &mut Ui, number: &str, size: f32) -> Option<Step> {
         let hit = Rect::from_center_size(Pos2::new(x, y), vec2(chev * 0.5 + 16.0, chev + 16.0));
         let r = ui.interact(
             hit,
-            ui.id().with(("zs-step", number.len(), dir as u8)),
+            ui.scope_id().with(("zs-step", number.len(), dir as u8)),
             Sense::click(),
         );
         if r.clicked() {

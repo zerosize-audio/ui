@@ -77,7 +77,7 @@ struct Entry {
 }
 
 fn slot() -> Id {
-    Id::new("zerosize-ui::entry")
+    Id::unique("zerosize-ui::entry")
 }
 
 fn stored(ctx: &egui::Context) -> Option<Entry> {
@@ -146,11 +146,10 @@ pub fn show(ui: &mut Ui, key: Id, at: Rect, read: &dyn Fn(&str) -> Option<i32>) 
             .id(edit_id)
             .font(text::resolve_in(ui.ctx(), text::mono(15.0)))
             .text_color(if e.bad { skin.danger } else { skin.ink })
-            .horizontal_align(egui::Align::Center)
-            .vertical_align(egui::Align::Center)
+            .align(egui::Align2::CENTER_CENTER)
             .min_size(field.size())
             .char_limit(16)
-            .frame(false),
+            .frame(egui::Frame::NONE),
     );
     if e.text != before {
         e.bad = false;
@@ -251,12 +250,12 @@ const DOUBLE_CLICK: f64 = 0.3;
 
 /// The egui temp memory slot of the rect the open field was drawn at.
 fn rect_slot() -> Id {
-    Id::new("zerosize-ui::entry-rect")
+    Id::unique("zerosize-ui::entry-rect")
 }
 
 /// The egui temp memory slot of the list name whose list is pending: its id and when its click came.
 fn list_slot() -> Id {
-    Id::new("zerosize-ui::entry-list")
+    Id::unique("zerosize-ui::entry-list")
 }
 
 /// `field` moved, without resizing, the least it takes to lie inside `bounds`.

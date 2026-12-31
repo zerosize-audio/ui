@@ -252,14 +252,14 @@ impl Skin {
     }
 
     fn slot() -> Id {
-        Id::new("zerosize-ui::skin")
+        Id::unique("zerosize-ui::skin")
     }
 
     /// Make this the skin every widget in `ctx` draws with, and set egui's own visuals
     /// (text edits, selection, tooltips) to match.
     pub fn install(self, ctx: &Context) {
         ctx.data_mut(|d| d.insert_temp(Self::slot(), self));
-        ctx.style_mut(|s| {
+        ctx.global_style_mut(|s| {
             let v = &mut s.visuals;
             v.dark_mode = Self::contrast(self.ground, Color32::BLACK)
                 < Self::contrast(self.ground, Color32::WHITE);

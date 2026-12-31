@@ -2,11 +2,11 @@
 name = "zerosize-ui"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.95"
 description = "Zerosize Audio UI: the line-art control kit shared by Zerosize Audio plugin editors (egui)."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/zerosize-audio/ui"
-keywords = ["egui", "audio", "plugin", "gui", "nih-plug"]
+keywords = ["egui", "audio", "plugin", "gui", "nice-plug"]
 categories = ["gui", "multimedia::audio"]
 include = ["src/**", "assets/**", "examples/**", "README.md", "Cargo.toml", "LICENSE-*"]
 
@@ -14,9 +14,9 @@ include = ["src/**", "assets/**", "examples/**", "README.md", "Cargo.toml", "LIC
 members = ["dialog"]
 
 [dependencies]
-# Same egui as the plugins' nih_plug_egui (the one in the egui-baseview repository), so
-# `zerosize_ui` widgets take its `Ui` directly. Move the two together.
-egui = { version = "0.33", default-features = false }
+# Same egui as the plugins' nice-plug-egui, so `zerosize_ui` widgets take its `Ui` directly.
+# Move the two together.
+egui = { version = "0.37", default-features = false }
 
 [dev-dependencies]
 png = "0.17"

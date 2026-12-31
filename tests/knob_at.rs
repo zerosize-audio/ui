@@ -24,11 +24,13 @@ impl Screen {
             ..RawInput::default()
         };
         self.time += 0.05;
-        let _ = self.ctx.run(raw, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| draw(ui));
-        });
+        self.ctx
+            .run_ui(raw, |ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ui, |ui| draw(ui));
+            })
+            .drop_without_applying_deltas();
     }
 }
 

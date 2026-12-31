@@ -134,7 +134,7 @@ pub fn chrome_with(ui: &Ui, chrome: Chrome, page: usize, layers: &mut [&mut dyn 
     let painter = ui.painter();
     painter.rect_filled(screen, 0.0, skin.ground);
 
-    let id = egui::Id::new("zerosize-ui::backdrop");
+    let id = egui::Id::unique("zerosize-ui::backdrop");
     let mut state: Frame = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
     let page_changed = state.page != Some(page);
     state.page = Some(page);

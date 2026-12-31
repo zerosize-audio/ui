@@ -18,25 +18,25 @@ impl Screen {
 
     fn frame(
         &mut self,
-        events: Vec<Event>,
+        mut events: Vec<Event>,
         modifiers: Modifiers,
         mut draw: impl FnMut(&mut egui::Ui),
     ) -> Vec<ClippedShape> {
+        events.insert(0, Event::ModifiersChanged(modifiers));
         let raw = RawInput {
             time: Some(self.time),
-            modifiers,
             events,
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(640.0, 480.0))),
             ..RawInput::default()
         };
         self.time += 0.05;
-        self.ctx
-            .run(raw, |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| draw(ui));
-            })
-            .shapes
+        let mut out = self.ctx.run_ui(raw, |ui| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| draw(ui));
+        });
+        out.textures_delta.clear();
+        out.shapes
     }
 
     fn idle(&mut self, draw: impl FnMut(&mut egui::Ui)) {
@@ -420,7 +420,7 @@ fn over_popup(
 ) {
     s.frame(events, modifiers, |ui| {
         grid(ui, out, hovered);
-        egui::Area::new("zs-test-popup".into())
+        egui::Area::new(egui::Id::unique("zs-test-popup"))
             .order(egui::Order::Foreground)
             .fixed_pos(Pos2::new(80.0, 50.0))
             .show(ui.ctx(), |ui| {
@@ -585,6 +585,8 @@ fn wheel_steps_once_per_notch() {
             &mut s,
             vec![Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Line,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
                 delta: vec2(0.0, y),
                 modifiers: Modifiers::NONE,
             }],
@@ -781,7 +783,7 @@ fn over_list(
         let c = centre(1, 2);
         let anchor = Rect::from_min_size(Pos2::new(c.x - 10.0, c.y - 40.0), vec2(20.0, 10.0));
         let items = ["AAAA", "BBBB", "CCCC"];
-        let shown = PopupList::new(egui::Id::new("zs-test-list"), &items)
+        let shown = PopupList::new(egui::Id::unique("zs-test-list"), &items)
             .rows(3)
             .show(ui, anchor);
         if shown.picked.is_some() {

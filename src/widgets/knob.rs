@@ -70,7 +70,7 @@ pub enum KnobStyle {
 /// [`wheel_step`](Self::wheel_step)), Alt-click resets to
 /// [`default`](Self::default), double-click types (Enter sets, Escape cancels).
 ///
-/// The returned [`Response`] reports `changed()`; with nih-plug, wrap edits in
+/// The returned [`Response`] reports `changed()`; with nice-plug, wrap edits in
 /// `begin_set_parameter` / `end_set_parameter` on `drag_started()` / `drag_stopped()`.
 ///
 /// # Examples
@@ -96,7 +96,7 @@ pub struct Knob<'a> {
     origin: Option<i32>,
     format: Option<&'a dyn Fn(i32) -> String>,
     parse: Option<entry::Reader<'a>>,
-    id_salt: Option<egui::Id>,
+    id_salt: Option<egui::IdSalt>,
     entry_at: Option<egui::Rect>,
     overrange: bool,
     wheel_step: i32,
@@ -189,8 +189,8 @@ impl<'a> Knob<'a> {
         self
     }
     /// Disambiguate knobs that share a label.
-    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
-        self.id_salt = Some(egui::Id::new(salt));
+    pub fn id_salt(mut self, salt: impl egui::AsIdSalt) -> Self {
+        self.id_salt = Some(egui::IdSalt::new(salt));
         self
     }
     /// Where the typed-value field opens: over the value a page writes beside the knob, for
@@ -221,16 +221,16 @@ impl<'a> Knob<'a> {
     /// Whether the typed-value field of the knob with `id_salt` (or label) and `slot` is
     /// open in `ui`: a page that writes the value beside a knob hides it while it is typed.
     #[must_use]
-    pub fn typing(ui: &Ui, id_salt: impl std::hash::Hash, slot: &str) -> bool {
-        entry::is_open(ui.ctx(), Self::key(ui, egui::Id::new(id_salt), slot))
+    pub fn typing(ui: &Ui, id_salt: impl egui::AsIdSalt, slot: &str) -> bool {
+        entry::is_open(ui.ctx(), Self::key(ui, egui::IdSalt::new(id_salt), slot))
     }
 
-    fn key(ui: &Ui, salt: egui::Id, slot: &str) -> egui::Id {
+    fn key(ui: &Ui, salt: egui::IdSalt, slot: &str) -> egui::Id {
         Self::id(ui, salt, slot).with("typed")
     }
 
-    fn id(ui: &Ui, salt: egui::Id, slot: &str) -> egui::Id {
-        ui.id().with(("zs-knob", salt, slot))
+    fn id(ui: &Ui, salt: egui::IdSalt, slot: &str) -> egui::Id {
+        ui.scope_id().with(("zs-knob", salt, slot))
     }
 
     /// Slot line height, ring diameter, caption height and caption width.
@@ -284,7 +284,9 @@ impl Knob<'_> {
         let mini = self.size == KnobSize::Mini;
         let center = Pos2::new(rect.center().x, rect.top() + slot_h + dia * 0.5);
         let circle = egui::Rect::from_center_size(center, Vec2::splat(dia + 8.0));
-        let salt = self.id_salt.unwrap_or_else(|| egui::Id::new(self.label));
+        let salt = self
+            .id_salt
+            .unwrap_or_else(|| egui::IdSalt::new(self.label));
         let id = Self::id(ui, salt, self.slot);
         let mut resp = ui.interact(circle, id, Sense::click_and_drag());
         let key = Self::key(ui, salt, self.slot);
@@ -328,12 +330,7 @@ impl Knob<'_> {
                 *self.value = acc.round() as i32;
             }
             if resp.hovered() {
-                // One wheel notch is one step: read the raw delta (egui spreads the smoothed one
-                // over several frames) and swallow the smoothed one so no parent scrolls.
-                let scroll = ui.input_mut(|i| {
-                    i.smooth_scroll_delta.y = 0.0;
-                    i.raw_scroll_delta.y
-                });
+                let scroll = super::wheel::take(ui);
                 if scroll.abs() > 0.5 {
                     let step = if scroll > 0.0 {
                         self.wheel_step

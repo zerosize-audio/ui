@@ -1,6 +1,6 @@
 # zerosize-ui
 
-The line-art control kit shared by Zerosize Audio plugin editors, for **egui 0.33** (the version of the `nih_plug_egui` in [egui-baseview](https://github.com/BillyDM/egui-baseview), so these widgets take its `Ui` directly; the one in the nih-plug repository is still on 0.31 and will not fit).
+The line-art control kit shared by Zerosize Audio plugin editors, for **egui 0.37**, the version of [`nice-plug-egui`](https://crates.io/crates/nice-plug-egui) 0.6, so these widgets take its `Ui` directly. (`nih_plug_egui` is no longer maintained; `nice-plug-egui` replaces it.) Needs Rust 1.95.
 
 A plugin picks three colours. Every control, font, size and gesture is fixed, so VXT, Bluebox, K5000RS and every later plugin look like one family.
 
@@ -40,28 +40,51 @@ let skin = Skin::STUDIO.with_neutrals(Neutrals { ink_2: 0.564, line_hi: 0.2115, 
 
 The accent marks *one* thing at a time: the current page, a switched-on engine, a value that differs from the stored patch, the control being dragged.
 
-## Wiring it into nih-plug
+## Wiring it into nice-plug
 
 ```toml
-nih_plug_egui = { git = "https://github.com/BillyDM/egui-baseview", branch = "egui_33" }
+nice-plug-egui = "0.6"
+egui = { version = "0.37", default-features = false } # nice-plug-egui does not re-export it
 ```
 
-```rust
-use nih_plug_egui::{EguiSettings, create_egui_editor, egui};
-use zerosize_ui::{Knob, Skin, metrics};
+The editor is a type that implements `NiceEguiApp`:
 
-create_egui_editor(
-    editor_state,
-    (),
-    EguiSettings::default(),
-    |ctx, _, _| zerosize_ui::install(ctx, Skin::BLUEPRINT), // fonts + colours, once
-    move |ctx, setter, _, _| {
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+```rust
+use nice_plug_core::{context::gui::GuiContext, editor::{ResizeHint, dpi::PhysicalSize}};
+use nice_plug_egui::{
+    EguiEditorState, EguiNiceSettings, Frame, NiceEguiApp, RepaintNotifier, baseview::HandlerError,
+    create_egui_editor,
+};
+use zerosize_ui::{Knob, Skin, window};
+
+const DESIGN: (u32, u32) = (1280, 960);
+
+struct Editor { params: Arc<SynthParams>, gui: Option<GuiContext>, scale: f32, opening: bool }
+
+impl NiceEguiApp for Editor {
+    // Each time the window opens: fonts + colours.
+    fn build(&mut self, ctx: egui::Context, gui: GuiContext, _: &mut Frame) -> Result<(), HandlerError> {
+        zerosize_ui::install(&ctx, Skin::BLUEPRINT);
+        self.gui = Some(gui);
+        self.opening = true;
+        Ok(())
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut Frame) {
+        let size = frame.baseview_window().size().logical;
+        let size = (size.width.round() as u32, size.height.round() as u32);
+        window::apply_zoom(ui.ctx(), size, DESIGN);
+        if std::mem::take(&mut self.opening) {
+            window::request_size(ui.ctx(), window::scaled_size(DESIGN, self.scale));
+        }
+        let Some(gui) = &self.gui else { return };
+        let setter = gui.param_setter();
+        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             let plate = zerosize_ui::faceplate(ui);
             // … lay out the page on the 1280 × 960 canvas …
-            let param = &params.cutoff;
+            let param = &self.params.cutoff;
             let mut v = param.value();
-            let resp = ui.add(Knob::new(&mut v, 0..=127).label("CUTOFF").slot("E1").stored(stored.cutoff));
+            let resp = ui.add(Knob::new(&mut v, 0..=127).label("CUTOFF").slot("E1"));
             if resp.drag_started() { setter.begin_set_parameter(param); }
             if resp.changed() {
                 if !resp.dragged() { setter.begin_set_parameter(param); }
@@ -69,10 +92,33 @@ create_egui_editor(
                 if !resp.dragged() { setter.end_set_parameter(param); }
             }
             if resp.drag_stopped() { setter.end_set_parameter(param); }
+
+            let grip = window::resize_grip(ui, size, DESIGN, 1.0);
+            if let Some(size) = grip.request { window::request_size(ui.ctx(), size); }
+            if let Some(scale) = grip.settled { self.scale = scale; } // and save it
         });
-    },
+    }
+
+    fn editor_closed(&mut self) { self.gui = None; }
+}
+
+// In the plugin's `editor()`:
+let (width, height) = window::scaled_size(DESIGN, scale);
+let hint = ResizeHint {
+    preserve_aspect_ratio: true,
+    aspect_ratio_width: DESIGN.0,
+    aspect_ratio_height: DESIGN.1,
+    ..ResizeHint::RESIZABLE
+};
+create_egui_editor(
+    EguiEditorState::from_size(PhysicalSize::new(width, height), 1.0),
+    RepaintNotifier::new(),
+    EguiNiceSettings::default().with_resize_hint(hint),
+    Editor { params, gui: None, scale, opening: false },
 )
 ```
+
+Two settings the scaling depends on: the editor must be **resizable** (the backend ignores the grip otherwise), and its state must hold a **`PhysicalSize`** (with a `LogicalSize` the backend leaves the zoom out of the size it reports to the host).
 
 Editors are a fixed logical canvas (1280 × 960 by default) (`metrics::CANVAS_W` and `metrics::CANVAS_H`). To scale them, use egui's `pixels_per_point` (50, 75, 100 or 125 %); never reflow the layout. `examples/snapshot.rs` builds a complete HOME page and is the reference layout.
 
@@ -101,7 +147,7 @@ Per-plugin choices, one per plugin:
 
 ## Window scale and the resize grip
 
-`window::resize_grip(ui, window_size, design_size, default_scale)` draws the corner grip and returns the size to request: pass it to `EguiState::set_requested_size`. It also returns the scale settled on at the end of a drag, to save for new instances. Call `window::apply_zoom(ctx, window_size, design_size)` each frame so the design fills the window.
+Call `window::apply_zoom(ctx, window_size, design_size)` first in each frame, so the design fills the window at any size the host gives it. `window::resize_grip(ui, window_size, design_size, default_scale)` draws the corner grip and returns the size to ask for: pass it to `window::request_size`. It also returns the scale settled on at the end of a drag, to save for new instances. `window_size` is always the real window's, in logical points, as in the example above.
 
 Both keep the scale within 0.6–2.5× of the design. A plugin with its own range passes a `ScaleLimits` to `window::resize_grip_within` and `window::apply_zoom_within` (`ScaleLimits::new(0.5, 1.6)` for 640 × 480 to 2048 × 1536 of a 1280 × 960 design); `ScaleLimits::scaled_size` and `current_scale` give the sizes for its host and its saved scale.
 

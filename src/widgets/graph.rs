@@ -282,7 +282,7 @@ pub struct NodeGraph<'a> {
     nodes: &'a [[f32; 2]],
     size: egui::Vec2,
     rows: usize,
-    id_salt: Option<egui::Id>,
+    id_salt: Option<egui::IdSalt>,
 }
 
 /// What [`NodeGraph::show`] returns.
@@ -312,8 +312,8 @@ impl<'a> NodeGraph<'a> {
         self.rows = rows.max(2);
         self
     }
-    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
-        self.id_salt = Some(egui::Id::new(salt));
+    pub fn id_salt(mut self, salt: impl egui::AsIdSalt) -> Self {
+        self.id_salt = Some(egui::IdSalt::new(salt));
         self
     }
     pub fn show(self, ui: &mut Ui) -> NodeDrag {
@@ -321,9 +321,7 @@ impl<'a> NodeGraph<'a> {
         let (rect, resp) = ui.allocate_exact_size(self.size, Sense::hover());
         // The same plot inset as DotGraph, so the grid matches it at the same size.
         let plot = rect.shrink(8.0);
-        let base = ui
-            .id()
-            .with(("zs-node-graph", self.id_salt.unwrap_or(egui::Id::NULL)));
+        let base = ui.scope_id().with(("zs-node-graph", self.id_salt));
         let at = |q: [f32; 2]| {
             Pos2::new(
                 plot.left() + q[0].clamp(0.0, 1.0) * plot.width(),

@@ -17,23 +17,25 @@ impl Screen {
 
     fn frame(
         &mut self,
-        events: Vec<Event>,
+        mut events: Vec<Event>,
         modifiers: Modifiers,
         mut draw: impl FnMut(&mut egui::Ui),
     ) {
+        events.insert(0, Event::ModifiersChanged(modifiers));
         let raw = RawInput {
             time: Some(self.time),
-            modifiers,
             events,
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(640.0, 480.0))),
             ..RawInput::default()
         };
         self.time += 0.05;
-        let _ = self.ctx.run(raw, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| draw(ui));
-        });
+        self.ctx
+            .run_ui(raw, |ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ui, |ui| draw(ui));
+            })
+            .drop_without_applying_deltas();
     }
 
     fn idle(&mut self, draw: impl FnMut(&mut egui::Ui)) {
@@ -131,6 +133,8 @@ fn alt_click_resets_and_wheel_steps() {
     s.frame(
         vec![Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
             delta: vec2(0.0, 40.0),
             modifiers: Modifiers::NONE,
         }],
@@ -158,6 +162,8 @@ fn a_wheel_notch_moves_a_fine_knob_by_its_step() {
         s.frame(
             vec![Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
                 delta: vec2(0.0, dy),
                 modifiers: Modifiers::NONE,
             }],

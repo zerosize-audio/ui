@@ -111,7 +111,7 @@ pub struct NumberField<'a> {
     format: Option<&'a dyn Fn(i32) -> String>,
     highlight: bool,
     size: Vec2,
-    id_salt: egui::Id,
+    id_salt: egui::IdSalt,
     parse: Option<entry::Reader<'a>>,
 }
 
@@ -120,7 +120,7 @@ impl<'a> NumberField<'a> {
     pub fn new(
         value: &'a mut i32,
         range: RangeInclusive<i32>,
-        id_salt: impl std::hash::Hash,
+        id_salt: impl egui::AsIdSalt,
     ) -> Self {
         let default = *range.start();
         Self {
@@ -130,7 +130,7 @@ impl<'a> NumberField<'a> {
             format: None,
             highlight: false,
             size: vec2(80.0, metrics::ROW_H),
-            id_salt: egui::Id::new(id_salt),
+            id_salt: egui::IdSalt::new(id_salt),
             parse: None,
         }
     }
@@ -164,7 +164,7 @@ impl Widget for NumberField<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let skin = Skin::current(ui.ctx());
         let (lo, hi) = (*self.range.start(), *self.range.end());
-        let id = ui.id().with(("zs-number", self.id_salt));
+        let id = ui.scope_id().with(("zs-number", self.id_salt));
         let (rect, _) = ui.allocate_exact_size(self.size, Sense::hover());
         let mut resp = ui
             .interact(rect, id, Sense::click_and_drag())
@@ -200,10 +200,7 @@ impl Widget for NumberField<'_> {
                 *self.value = acc.round() as i32;
             }
             if resp.hovered() {
-                let scroll = ui.input_mut(|i| {
-                    i.smooth_scroll_delta.y = 0.0;
-                    i.raw_scroll_delta.y
-                });
+                let scroll = super::wheel::take(ui);
                 if scroll.abs() > 0.5 {
                     *self.value = (*self.value + if scroll > 0.0 { 1 } else { -1 }).clamp(lo, hi);
                 }

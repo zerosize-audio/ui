@@ -166,12 +166,17 @@ pub fn render(
             .collect(),
             ..Default::default()
         };
-        let out = ctx.run(input, |ctx| {
+        let mut out = ctx.run_ui(input, |ui| {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
-                .show(ctx, |ui| draw(ui));
+                .show(ui, |ui| draw(ui));
         });
-        for (id, delta) in &out.textures_delta.set {
+        for (id, delta) in out
+            .textures_delta
+            .set
+            .iter()
+            .flat_map(|(id, deltas)| deltas.iter().map(move |delta| (id, delta)))
+        {
             let (w, h) = (delta.image.width(), delta.image.height());
             let px: Vec<Color32> = match &delta.image {
                 egui::ImageData::Color(img) => img.pixels.clone(),
@@ -192,6 +197,7 @@ pub fn render(
                 }
             }
         }
+        out.textures_delta.clear();
         last = Some(out);
     }
     let out = last.expect("rendered at least one frame");

@@ -21,23 +21,25 @@ impl Screen {
 
     fn frame(
         &mut self,
-        events: Vec<Event>,
+        mut events: Vec<Event>,
         modifiers: Modifiers,
         mut draw: impl FnMut(&mut egui::Ui),
     ) {
+        events.insert(0, Event::ModifiersChanged(modifiers));
         let raw = RawInput {
             time: Some(self.time),
-            modifiers,
             events,
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(SCREEN, 480.0))),
             ..RawInput::default()
         };
         self.time += 0.05;
-        let _ = self.ctx.run(raw, |ctx| {
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(ctx, |ui| draw(ui));
-        });
+        self.ctx
+            .run_ui(raw, |ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(ui, |ui| draw(ui));
+            })
+            .drop_without_applying_deltas();
     }
 
     fn idle(&mut self, draw: impl FnMut(&mut egui::Ui)) {
@@ -84,7 +86,7 @@ fn read_word(text: &str) -> Option<i32> {
 /// One frame of the name; records the frame time and what `name_entry` reported.
 fn draw_name(ui: &mut egui::Ui, list: bool, log: &mut Vec<(f64, NameEntry)>) {
     let at = name_rect();
-    let resp = ui.interact(at, Id::new("name"), Sense::click());
+    let resp = ui.interact(at, Id::unique("name"), Sense::click());
     let out = entry::name_entry(ui, &resp, at, "SAW", &read_word, list);
     log.push((ui.input(|i| i.time), out));
 }
@@ -183,7 +185,7 @@ fn a_name_without_a_list_never_opens_one() {
 #[test]
 fn a_field_opened_at_the_right_edge_lies_on_screen() {
     let mut s = Screen::new();
-    let key = Id::new("right-edge");
+    let key = Id::unique("right-edge");
     let edge = Rect::from_min_size(Pos2::new(SCREEN - 6.0, 200.0), vec2(6.0, 20.0));
     entry::open(&s.ctx, key, "64".to_owned());
     s.idle(|ui| {
@@ -200,7 +202,7 @@ fn a_field_opened_at_the_right_edge_lies_on_screen() {
 #[test]
 fn open_text_and_close_track_the_open_field() {
     let mut s = Screen::new();
-    let key = Id::new("track");
+    let key = Id::unique("track");
     assert_eq!(entry::open_text(&s.ctx), None);
     assert_eq!(entry::field_rect(&s.ctx), None);
     entry::open(&s.ctx, key, "-12".to_owned());

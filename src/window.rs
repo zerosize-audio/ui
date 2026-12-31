@@ -3,10 +3,9 @@
 //! An editor is laid out at a fixed design size (1280 × 960 by default) and the window may be
 //! any multiple of it at the same aspect ratio; the whole UI is zoomed to fill it. Hosts cannot
 //! resize a plugin window themselves, so a grip in the bottom-right corner asks for a new size.
-//! Nothing here depends on nih-plug: hand the requested size to
-//! `EguiState::set_requested_size`, and the window's size to [`apply_zoom`] each frame. The
-//! scale range is the kit's ([`MIN_SCALE`] to [`MAX_SCALE`]) unless a plugin passes its own
-//! [`ScaleLimits`] to the `*_within` functions.
+//! Nothing here depends on nice-plug: each frame hand the window's size to [`apply_zoom`], then
+//! the size the grip asks for to [`request_size`]. The scale range is the kit's ([`MIN_SCALE`] to
+//! [`MAX_SCALE`]) unless a plugin passes its own [`ScaleLimits`] to the `*_within` functions.
 
 use egui::{Context, CursorIcon, Id, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
@@ -160,6 +159,11 @@ pub fn scale_for_pointer(pointer: Vec2, design: (u32, u32)) -> f32 {
 
 /// Zoom the UI so `design` fills a window of `window` logical points. Call once per frame
 /// before drawing; also turns off egui's keyboard zoom, which would zoom without resizing.
+///
+/// `window` is the real window, `frame.baseview_window().size().logical` in `nice-plug-egui`.
+/// The window keeps that size: that backend resizes its window by any change of zoom, so a
+/// zoom taken from the window would grow it again every frame. Ask for another size with
+/// [`request_size`], after this.
 pub fn apply_zoom(ctx: &Context, window: (u32, u32), design: (u32, u32)) {
     apply_zoom_within(ctx, window, design, ScaleLimits::DEFAULT);
 }
@@ -173,19 +177,47 @@ pub fn apply_zoom_within(
 ) {
     ctx.options_mut(|o| o.zoom_with_keyboard = false);
     let scale = limits.current_scale(window, design);
-    if (ctx.zoom_factor() - scale).abs() > 1e-4 {
-        ctx.options_mut(|o| o.zoom_factor = scale);
-        ctx.request_discard("window scale changed");
+    if (ctx.zoom_factor() - scale).abs() <= 1e-4 {
+        return;
     }
+    let passes = ctx.options(|o| o.max_passes.get());
+    if ctx.current_pass_index() + 1 < passes {
+        // Laid out again this frame at the new zoom, on a screen egui rescales to match.
+        ctx.set_zoom_factor(scale);
+        let pass = ctx.cumulative_pass_nr();
+        ctx.data_mut(|d| d.insert_temp(next_zoom_id(), (pass, scale)));
+        ctx.request_discard("window scale changed");
+    } else {
+        ctx.options_mut(|o| o.zoom_factor = scale);
+    }
+    request_size(ctx, window);
+}
+
+/// Ask the backend for a window of `size` logical points, through egui's `InnerSize` command
+/// (which counts in zoomed points). The last request of a frame wins, so call it after
+/// [`apply_zoom`]. The editor must be resizable for its backend to follow.
+pub fn request_size(ctx: &Context, size: (u32, u32)) {
+    let pass = ctx.cumulative_pass_nr();
+    let zoom = match ctx.data(|d| d.get_temp::<(u64, f32)>(next_zoom_id())) {
+        Some((at, zoom)) if at == pass => zoom,
+        _ => ctx.zoom_factor(),
+    };
+    let size = Vec2::new(size.0 as f32, size.1 as f32) / zoom;
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+}
+
+/// Where [`apply_zoom`] leaves the zoom the frame ends on, and the pass it set it in.
+fn next_zoom_id() -> Id {
+    Id::unique("zerosize-ui::next-zoom")
 }
 
 /// The zoom this pass is laid out at (pixels per point over the display's own).
 fn pass_zoom(ctx: &Context) -> f32 {
-    let ppp = ctx.input(|i| i.pixels_per_point);
-    match ctx.input(|i| i.viewport().native_pixels_per_point) {
-        Some(native) if native > 0.0 => ppp / native,
-        _ => ppp / ctx.zoom_factor(),
-    }
+    ctx.input(|i| {
+        // Like egui, take a display whose scale the backend does not give as 1:1.
+        let native = i.viewport().native_pixels_per_point.unwrap_or(1.0);
+        i.pixels_per_point / native
+    })
 }
 
 /// What the grip asks for this frame.
@@ -221,16 +253,34 @@ pub fn resize_grip_within(
 ) -> GripEvent {
     let corner = ui.max_rect().max;
     let rect = Rect::from_min_max(corner - Vec2::splat(GRIP), corner);
-    let id = Id::new("zerosize-ui::resize-grip");
+    let id = Id::unique("zerosize-ui::resize-grip");
     let resp = ui
         .interact(rect, id, Sense::click_and_drag())
         .on_hover_cursor(CursorIcon::ResizeNwSe);
     let wanted = if resp.double_clicked() {
         Some(limits.clamp(default_scale))
     } else if resp.dragged() {
+        // Only a pointer that moved this frame is in this pass's points: one that rests, or a
+        // frame laid out again after a change of zoom, still has it in the old zoom's. The event
+        // also holds the pointer when a shrinking window has left it outside.
         let zoom = pass_zoom(ui.ctx());
-        resp.interact_pointer_pos()
-            .map(|p| limits.scale_for_pointer(p.to_vec2() * zoom, design))
+        // The corner keeps its distance from where it was grabbed, so the window neither jumps
+        // at the start nor shrinks from under the pointer, where the release could be lost.
+        let grab = id.with("grab");
+        if resp.drag_started()
+            && let Some(p) = ui.input(|i| i.pointer.press_origin())
+        {
+            let corner = Vec2::new(window.0 as f32, window.1 as f32);
+            ui.data_mut(|d| d.insert_temp(grab, corner - p.to_vec2() * zoom));
+        }
+        let held = ui.data(|d| d.get_temp::<Vec2>(grab)).unwrap_or_default();
+        ui.input(|i| {
+            i.events.iter().rev().find_map(|e| match e {
+                egui::Event::PointerMoved(p) => Some(*p),
+                _ => None,
+            })
+        })
+        .map(|p| limits.scale_for_pointer(p.to_vec2() * zoom + held, design))
     } else {
         None
     };

@@ -24,23 +24,25 @@ impl Screen {
 
     fn frame(
         &mut self,
-        events: Vec<Event>,
+        mut events: Vec<Event>,
         modifiers: Modifiers,
         mut draw: impl FnMut(&mut egui::Ui),
     ) -> FullOutput {
+        events.insert(0, Event::ModifiersChanged(modifiers));
         let raw = RawInput {
             time: Some(self.time),
-            modifiers,
             events,
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(640.0, 480.0))),
             ..RawInput::default()
         };
         self.time += 0.05;
-        self.ctx.run(raw, |ctx| {
+        let mut out = self.ctx.run_ui(raw, |ui| {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
-                .show(ctx, |ui| draw(ui));
-        })
+                .show(ui, |ui| draw(ui));
+        });
+        out.textures_delta.clear();
+        out
     }
 
     fn idle(&mut self, draw: impl FnMut(&mut egui::Ui)) -> FullOutput {
