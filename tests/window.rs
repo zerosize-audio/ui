@@ -232,3 +232,28 @@ fn a_pointer_that_leaves_with_no_button_held_is_gone() {
     w.frame(vec![]);
     assert_eq!(w.ctx.pointer_latest_pos(), None);
 }
+
+/// On a slow frame the last move and the release arrive together.
+#[test]
+fn a_move_in_the_frame_of_the_release_counts() {
+    let mut w = Window::new(1.0);
+    let start = (w.size - Vec2::splat(6.0)).to_pos2();
+    w.frame(vec![Event::PointerMoved(start)]);
+    w.button(start, true);
+    w.frame(vec![Event::PointerMoved(start + Vec2::new(80.0, 60.0))]);
+    let end = start + Vec2::new(160.0, 120.0);
+    let settled = w
+        .frame(vec![
+            Event::PointerMoved(end),
+            Event::PointerButton {
+                pos: end,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            },
+        ])
+        .settled;
+    w.frame(vec![]);
+    assert_eq!(w.size(), (800, 600));
+    assert!((settled.expect("settled on release") - 1.25).abs() < 1e-3);
+}

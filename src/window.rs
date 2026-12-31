@@ -347,9 +347,11 @@ pub fn resize_grip_within(
     let resp = ui
         .interact(rect, id, Sense::click_and_drag())
         .on_hover_cursor(CursorIcon::ResizeNwSe);
+    // The frame of the release too: on a slow frame the last move comes with it.
+    let dragging = resp.dragged() || resp.drag_stopped();
     let wanted = if resp.double_clicked() {
         Some(limits.clamp(default_scale))
-    } else if resp.dragged() {
+    } else if dragging {
         // Only a pointer that moved this frame is in this pass's points: one that rests, or a
         // frame laid out again after a change of zoom, still has it in the old zoom's. The event
         // also holds the pointer when a shrinking window has left it outside.
@@ -380,7 +382,7 @@ pub fn resize_grip_within(
         if size != window {
             ev.request = Some(size);
         }
-        if resp.dragged() {
+        if dragging {
             ui.ctx().data_mut(|d| d.insert_temp(id, scale));
         }
     }
