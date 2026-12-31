@@ -149,6 +149,8 @@ Per-plugin choices, one per plugin:
 
 Call `window::apply_zoom(ctx, window_size, design_size)` first in each frame, so the design fills the window at any size the host gives it. `window::resize_grip(ui, window_size, design_size, default_scale)` draws the corner grip and returns the size to ask for: pass it to `window::request_size`. It also returns the scale settled on at the end of a drag, to save for new instances. `window_size` is always the real window's, in logical points, as in the example above.
 
+`apply_zoom` also keeps a drag of the grip steady: the frame in which the window changes is laid out for its new size, a resting pointer stays where it is when the zoom changes, and a pointer that leaves the window with a button held isn't gone until the button is up. A backend needs no code of its own for these. It only has to keep the pointer's position when the pointer leaves, so that a button released outside is still reported.
+
 Both keep the scale within 0.6–2.5× of the design. A plugin with its own range passes a `ScaleLimits` to `window::resize_grip_within` and `window::apply_zoom_within` (`ScaleLimits::new(0.5, 1.6)` for 640 × 480 to 2048 × 1536 of a 1280 × 960 design); `ScaleLimits::scaled_size` and `current_scale` give the sizes for its host and its saved scale.
 
 ## Widgets
@@ -249,6 +251,15 @@ This renders the HOME page in every preset, plus Digicore's PLAY and BANK pages,
 
 ```toml
 zerosize-dialog = { git = "https://github.com/zerosize-audio/ui", rev = "…" }
+```
+
+## Keyboard focus on Linux
+
+`x11/` is a crate of its own, `zerosize-x11`. baseview has no keyboard focus on X11: `Window::focus` panics there, so clicking into a text field could end the host. Call `zerosize_x11::focus(window_id)` and `has_focus(window_id)` from the plugin's copy of baseview (`src/x11/window.rs`) instead.
+
+```toml
+[target.'cfg(target_os = "linux")'.dependencies]
+zerosize-x11 = { git = "https://github.com/zerosize-audio/ui", rev = "…" }
 ```
 
 ## Fonts and licences

@@ -1,0 +1,15 @@
+[package]
+name = "zerosize-x11"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Keyboard focus for the windows of Zerosize Audio plugins on Linux (X11)."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/zerosize-audio/ui"
+
+# Empty on other systems.
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13", default-features = false }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

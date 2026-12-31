@@ -149,3 +149,86 @@ fn the_grip_follows_the_pointer_both_ways() {
     assert_eq!(w.size(), (800, 600));
     assert!((settled - 1.25).abs() < 1e-3);
 }
+
+/// The synths' `nih_plug_egui` resizes the window at the start of the editor's update, so inside a
+/// pass, and `egui-baseview` gives egui the screen once per frame. The frame shown must fit the
+/// window it is in, or each step of a drag shows the layout of the one before.
+#[test]
+fn a_window_resized_within_a_frame_is_laid_out_for_its_new_size() {
+    let ctx = Context::default();
+    let mut size = (640, 480);
+    let sizes = [
+        (640, 480),
+        (800, 600),
+        (960, 720),
+        (1280, 960),
+        (900, 675),
+        (512, 384),
+        (512, 384),
+        // Not the design's shape: a host that gave another size.
+        (700, 480),
+        (900, 480),
+    ];
+    for wanted in sizes {
+        let logical = |(w, h): (u32, u32)| Vec2::new(w as f32, h as f32);
+        let mut laid_out = Vec2::ZERO;
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                Pos2::ZERO,
+                logical(size) / ctx.zoom_factor(),
+            )),
+            ..RawInput::default()
+        };
+        let out = ctx.run_ui(raw, |ui| {
+            size = wanted;
+            window::apply_zoom(ui.ctx(), size, DESIGN);
+            laid_out = ui.ctx().viewport_rect().size();
+        });
+        let pixels = laid_out * out.pixels_per_point;
+        out.drop_without_applying_deltas();
+        assert!(
+            (pixels - logical(size)).length() < 0.1,
+            "{size:?} was laid out for {pixels:?}"
+        );
+    }
+}
+
+/// macOS reports that the pointer left the window during a drag, and goes on reporting its moves.
+#[test]
+fn a_grip_pulled_out_of_the_window_goes_on_until_the_button_is_up() {
+    let mut w = Window::new(1.0);
+    let start = (w.size - Vec2::splat(6.0)).to_pos2();
+    w.frame(vec![Event::PointerMoved(start)]);
+    w.button(start, true);
+    // Two moves in one frame, and the window has not followed yet.
+    let out = start + Vec2::new(80.0, 60.0);
+    w.frame(vec![Event::PointerMoved(out), Event::PointerGone]);
+    assert_eq!(w.size(), (720, 540));
+    w.frame(vec![Event::PointerGone]);
+    let out = out + Vec2::new(80.0, 60.0);
+    w.frame(vec![Event::PointerMoved(out)]);
+    assert_eq!(w.size(), (800, 600));
+    assert!(w.ctx.input(|i| i.pointer.primary_down()));
+
+    // Released outside: the pointer is gone with the button.
+    let far = out + Vec2::new(300.0, 0.0);
+    let settled = w.button(far, false).settled;
+    assert!(settled.is_some());
+    w.frame(vec![]);
+    assert!(!w.ctx.input(|i| i.pointer.any_down()));
+    assert_eq!(w.ctx.pointer_latest_pos(), None);
+}
+
+#[test]
+fn a_pointer_that_leaves_with_no_button_held_is_gone() {
+    let mut w = Window::new(1.0);
+    w.frame(vec![Event::PointerMoved(Pos2::new(50.0, 50.0))]);
+    assert!(w.ctx.pointer_latest_pos().is_some());
+    w.frame(vec![Event::PointerGone]);
+    assert_eq!(w.ctx.pointer_latest_pos(), None);
+    // Nothing brings it back when the zoom changes.
+    w.size = Vec2::new(960.0, 720.0);
+    w.frame(vec![]);
+    w.frame(vec![]);
+    assert_eq!(w.ctx.pointer_latest_pos(), None);
+}
