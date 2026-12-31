@@ -11,6 +11,7 @@ mod nav;
 mod numeral;
 mod popover;
 mod status;
+mod wheel;
 
 pub use controls::{
     AmountSlider, Button, Capsule, Icon, Mark, Segment, Slider, Step, patch_stepper,

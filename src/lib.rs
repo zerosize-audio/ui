@@ -1,14 +1,14 @@
 //! # Zerosize Audio UI
 //!
 //! The line-art control kit shared by Zerosize Audio plugin editors, for egui (the version
-//! `nih_plug_egui` uses). A plugin picks three colours in a [`Skin`]; every control, font,
+//! `nice-plug-egui` uses). A plugin picks three colours in a [`Skin`]; every control, font,
 //! size and gesture is fixed.
 //!
 //! ```no_run
 //! # fn editor(ctx: &egui::Context, ui: &mut egui::Ui) {
 //! use zerosize_ui::{Knob, Skin};
 //!
-//! // Once, when the editor opens (nih_plug_egui's build closure):
+//! // Once, when the editor opens (`NiceEguiApp::build`):
 //! zerosize_ui::install(ctx, Skin::from_hex(0x16241A, 0xE6F0DC, 0xF5B400));
 //!
 //! // Every frame:
@@ -29,7 +29,7 @@ mod widgets;
 pub mod window;
 
 pub use backdrop::{Backdrop, Chrome, Scanlines, chrome_with, faceplate_with, plate_rect};
-pub use skin::{Neutrals, Skin, mix};
+pub use skin::{Neutrals, Skin, mix, translucent};
 pub use text::{Type, install_fonts, paint_tracked, tracked_width};
 pub use widgets::*;
 

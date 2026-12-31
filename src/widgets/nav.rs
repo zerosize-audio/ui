@@ -225,7 +225,7 @@ impl<S: AsRef<str>> Widget for TabBar<'_, S> {
             Stroke::new(1.0_f32, skin.line()),
         );
         // Insets are measured from the window edge, whatever chrome the bar sits in.
-        let screen = ui.ctx().screen_rect();
+        let screen = ui.ctx().content_rect();
         let inset = |by: f32| {
             Rect::from_x_y_ranges(
                 rect.left().max(screen.left() + by)..=rect.right().min(screen.right() - by),

@@ -252,14 +252,14 @@ impl Skin {
     }
 
     fn slot() -> Id {
-        Id::new("zerosize-ui::skin")
+        Id::unique("zerosize-ui::skin")
     }
 
     /// Make this the skin every widget in `ctx` draws with, and set egui's own visuals
     /// (text edits, selection, tooltips) to match.
     pub fn install(self, ctx: &Context) {
         ctx.data_mut(|d| d.insert_temp(Self::slot(), self));
-        ctx.style_mut(|s| {
+        ctx.global_style_mut(|s| {
             let v = &mut s.visuals;
             v.dark_mode = Self::contrast(self.ground, Color32::BLACK)
                 < Self::contrast(self.ground, Color32::WHITE);
@@ -301,6 +301,18 @@ impl Default for Skin {
     fn default() -> Self {
         Self::STUDIO
     }
+}
+
+/// `color` at `alpha`, its light scaled linearly: the see-through colour of glows and tints.
+/// egui's own `from_rgba_unmultiplied` did this up to 0.31 and gives a dimmer colour since.
+#[must_use]
+pub fn translucent(color: Color32, alpha: u8) -> Color32 {
+    use egui::ecolor::{gamma_u8_from_linear_f32, linear_f32_from_gamma_u8};
+    let a = f32::from(alpha) / 255.0;
+    let [r, g, b, _] = color
+        .to_array()
+        .map(|c| gamma_u8_from_linear_f32(linear_f32_from_gamma_u8(c) * a));
+    Color32::from_rgba_premultiplied(r, g, b, alpha)
 }
 
 #[cfg(test)]

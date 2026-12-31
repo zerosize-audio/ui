@@ -22,23 +22,25 @@ impl Screen {
 
     fn frame(
         &mut self,
-        events: Vec<Event>,
+        mut events: Vec<Event>,
         modifiers: Modifiers,
         mut draw: impl FnMut(&mut egui::Ui),
     ) -> FullOutput {
+        events.insert(0, Event::ModifiersChanged(modifiers));
         let raw = RawInput {
             time: Some(self.time),
-            modifiers,
             events,
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(640.0, 480.0))),
             ..RawInput::default()
         };
         self.time += 0.05;
-        self.ctx.run(raw, |ctx| {
+        let mut out = self.ctx.run_ui(raw, |ui| {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
-                .show(ctx, |ui| draw(ui));
-        })
+                .show(ui, |ui| draw(ui));
+        });
+        out.textures_delta.clear();
+        out
     }
 
     fn idle(&mut self, draw: impl FnMut(&mut egui::Ui)) -> FullOutput {
@@ -173,7 +175,7 @@ fn value_at(s: &mut Screen, v: i32) -> Pos2 {
 #[test]
 fn a_popup_list_shows_every_item_in_columns_and_picks() {
     let mut s = Screen::new();
-    let id = egui::Id::new("list");
+    let id = egui::Id::unique("list");
     let anchor = Rect::from_min_size(Pos2::new(100.0, 100.0), vec2(60.0, 20.0));
     let got = Cell::new(None);
     let mut draw = |ui: &mut egui::Ui| {
@@ -219,7 +221,7 @@ fn a_popup_list_shows_every_item_in_columns_and_picks() {
 #[test]
 fn a_popup_list_closes_on_escape_and_outside_and_moves_above_without_room() {
     let mut s = Screen::new();
-    let id = egui::Id::new("list");
+    let id = egui::Id::unique("list");
     let low = Rect::from_min_size(Pos2::new(100.0, 440.0), vec2(60.0, 20.0));
     let got = Cell::new(None);
     let mut draw = |ui: &mut egui::Ui| {
@@ -252,7 +254,7 @@ fn a_popup_list_closes_on_escape_and_outside_and_moves_above_without_room() {
 #[test]
 fn a_popup_list_stays_inside_its_bounds() {
     let mut s = Screen::new();
-    let id = egui::Id::new("list");
+    let id = egui::Id::unique("list");
     let bounds = Rect::from_min_max(Pos2::new(50.0, 80.0), Pos2::new(400.0, 460.0));
     let anchor = Rect::from_min_size(Pos2::new(380.0, 100.0), vec2(40.0, 20.0));
     let got = Cell::new(None);

@@ -5,7 +5,7 @@ use egui::{
     Ui, Vec2, Widget, vec2,
 };
 
-use crate::{Skin, Type, entry, text::paint_tracked, text::tracked_width};
+use crate::{Skin, Type, entry, text::paint_tracked, text::tracked_width, translucent};
 
 /// Paint an LED of `color` at `brightness` (0..=255) centred at `c`: a glow of two soft discs
 /// and the dot. Dark, it shows as an unlit `grid` dot.
@@ -16,7 +16,7 @@ pub fn led(painter: &Painter, c: Pos2, radius: f32, color: Color32, brightness: 
         return;
     }
     let b = f32::from(brightness) / 255.0;
-    let a = |x: f32| Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), x as u8);
+    let a = |x: f32| translucent(color, x as u8);
     painter.circle_filled(c, radius * 3.0, a(b * 36.0));
     painter.circle_filled(c, radius * 1.8, a(b * 60.0));
     painter.circle_filled(c, radius, a(40.0 + b * 215.0));
@@ -99,8 +99,8 @@ pub const METER_FALL_DB_S: f32 = 24.0;
 /// Smooth a linear `peak` (0..) into dBFS with a falling hold kept in egui memory under
 /// `id_salt`: rises instantly, falls at [`METER_FALL_DB_S`]. Feed the result to
 /// [`LevelMeter`]. Keep repainting while audio runs.
-pub fn meter_ballistics(ui: &Ui, id_salt: impl std::hash::Hash, peak: f32) -> f32 {
-    let id = ui.id().with(("zs-meter", id_salt));
+pub fn meter_ballistics(ui: &Ui, id_salt: impl egui::AsIdSalt, peak: f32) -> f32 {
+    let id = ui.scope_id().with(("zs-meter", id_salt));
     let dt = ui.input(|i| i.unstable_dt).min(0.1);
     let db = if peak > 0.0 {
         20.0 * peak.log10()
@@ -492,7 +492,7 @@ pub struct StepBar<'a> {
     rest: Option<(i32, &'a str)>,
     format: Option<&'a dyn Fn(i32) -> String>,
     parse: Option<entry::Reader<'a>>,
-    id_salt: Option<egui::Id>,
+    id_salt: Option<egui::IdSalt>,
 }
 
 impl<'a> StepBar<'a> {
@@ -555,8 +555,8 @@ impl<'a> StepBar<'a> {
         self
     }
     /// Tell steps apart (the step's parameter).
-    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
-        self.id_salt = Some(egui::Id::new(salt));
+    pub fn id_salt(mut self, salt: impl egui::AsIdSalt) -> Self {
+        self.id_salt = Some(egui::IdSalt::new(salt));
         self
     }
 
@@ -589,9 +589,7 @@ impl Widget for StepBar<'_> {
         let (outer, _) =
             ui.allocate_exact_size(self.size + vec2(0.0, 2.0 * STEP_TEXT_H), Sense::hover());
         let boxed = Rect::from_min_size(outer.min + vec2(0.0, STEP_TEXT_H), self.size);
-        let id = ui
-            .id()
-            .with(("zs-step-bar", self.id_salt.unwrap_or(egui::Id::NULL)));
+        let id = ui.scope_id().with(("zs-step-bar", self.id_salt));
         let mut resp = ui.interact(boxed, id, Sense::click_and_drag());
         let key = id.with("typed");
         let value_at = Rect::from_center_size(
@@ -877,8 +875,7 @@ impl Widget for Waveform<'_> {
         }
         let Some(crop) = self.crop else { return resp };
         let x_of = |t: f32| inner.left() + t * inner.width();
-        let g = skin.ground;
-        let dim = Color32::from_rgba_unmultiplied(g.r(), g.g(), g.b(), 200);
+        let dim = translucent(skin.ground, 200);
         if crop.0 > 0.0 {
             p.rect_filled(
                 Rect::from_min_max(rect.min, Pos2::new(x_of(crop.0), rect.bottom())),

@@ -95,7 +95,7 @@ pub struct StepGrid<'a> {
     marker: Option<usize>,
     text: Option<&'a dyn Fn(usize, usize) -> String>,
     parse: Option<RowReader<'a>>,
-    id_salt: Option<egui::Id>,
+    id_salt: Option<egui::IdSalt>,
 }
 
 /// Reads typed text in a row: the value it stands for, or `None`.
@@ -152,8 +152,8 @@ impl<'a> StepGrid<'a> {
         self
     }
     /// Disambiguate grids that share a layout.
-    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
-        self.id_salt = Some(egui::Id::new(salt));
+    pub fn id_salt(mut self, salt: impl egui::AsIdSalt) -> Self {
+        self.id_salt = Some(egui::IdSalt::new(salt));
         self
     }
 
@@ -165,9 +165,7 @@ impl<'a> StepGrid<'a> {
     )]
     pub fn show_at(self, ui: &mut Ui, rect: Rect) -> GridResponse {
         let skin = Skin::current(ui.ctx());
-        let id = ui
-            .id()
-            .with(("zs-step-grid", self.id_salt.unwrap_or(egui::Id::NULL)));
+        let id = ui.scope_id().with(("zs-step-grid", self.id_salt));
         let resp = ui.interact(rect, id, Sense::click_and_drag());
         let ctx = ui.ctx().clone();
         let (rows, cols) = (self.rows, self.cols);
@@ -287,10 +285,7 @@ impl<'a> StepGrid<'a> {
 
         // The wheel steps the hovered cell; the smoothed scroll is swallowed so no parent moves.
         if resp.hovered() && typed.is_none() {
-            let scroll = ui.input_mut(|i| {
-                i.smooth_scroll_delta.y = 0.0;
-                i.raw_scroll_delta.y
-            });
+            let scroll = super::wheel::take(ui);
             if scroll.abs() > 0.5
                 && let Some((row, col)) = hovered
             {

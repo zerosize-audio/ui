@@ -47,7 +47,7 @@ pub struct Numeral<'a> {
     style: Option<Type>,
     format: Option<&'a dyn Fn(i32) -> String>,
     parse: Option<entry::Reader<'a>>,
-    id_salt: Option<egui::Id>,
+    id_salt: Option<egui::IdSalt>,
     list: Option<usize>,
     list_row_h: f32,
     list_within: Option<Rect>,
@@ -108,8 +108,8 @@ impl<'a> Numeral<'a> {
         self
     }
     /// Tell two numerals with the same value apart.
-    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
-        self.id_salt = Some(egui::Id::new(salt));
+    pub fn id_salt(mut self, salt: impl egui::AsIdSalt) -> Self {
+        self.id_salt = Some(egui::IdSalt::new(salt));
         self
     }
     /// Open a [`PopupList`] of every value, in columns of `rows`, on a click on the value.
@@ -131,25 +131,25 @@ impl<'a> Numeral<'a> {
 
     /// The id of the list of the numeral with `id_salt`.
     #[must_use]
-    pub fn list_id(id_salt: impl std::hash::Hash) -> egui::Id {
-        numeral_list_id_of(egui::Id::new(id_salt))
+    pub fn list_id(id_salt: impl egui::AsIdSalt) -> egui::Id {
+        numeral_list_id_of(Some(egui::IdSalt::new(id_salt)))
     }
 
     /// Open or close the list of the numeral with `id_salt`, as a click on its value would.
-    pub fn set_list_open(ctx: &egui::Context, id_salt: impl std::hash::Hash, open: bool) {
+    pub fn set_list_open(ctx: &egui::Context, id_salt: impl egui::AsIdSalt, open: bool) {
         PopupList::set_open(ctx, Self::list_id(id_salt), open);
     }
 
     /// Whether the list of the numeral with `id_salt` is open.
     #[must_use]
-    pub fn list_open(ctx: &egui::Context, id_salt: impl std::hash::Hash) -> bool {
+    pub fn list_open(ctx: &egui::Context, id_salt: impl egui::AsIdSalt) -> bool {
         PopupList::is_open(ctx, Self::list_id(id_salt))
     }
 }
 
 /// The list id of a numeral whose salt is already an id.
-fn numeral_list_id_of(salt: egui::Id) -> egui::Id {
-    egui::Id::new("zs-numeral-list").with(salt)
+fn numeral_list_id_of(salt: Option<egui::IdSalt>) -> egui::Id {
+    egui::Id::unique("zs-numeral-list").with(salt)
 }
 
 impl Widget for Numeral<'_> {
@@ -170,9 +170,7 @@ impl Widget for Numeral<'_> {
             .map(|v| tracked_width(ui.painter(), style, &fmt(v)))
             .fold(0.0, f32::max);
         let (rect, _) = ui.allocate_exact_size(vec2(text_w, style.size), Sense::hover());
-        let id = ui
-            .id()
-            .with(("zs-numeral", self.id_salt.unwrap_or(egui::Id::NULL)));
+        let id = ui.scope_id().with(("zs-numeral", self.id_salt));
         let mut resp = ui.interact(rect, id, Sense::click_and_drag());
         let key = id.with("typed");
 
@@ -205,11 +203,7 @@ impl Widget for Numeral<'_> {
                 *self.value = acc.round() as i32;
             }
             if resp.hovered() {
-                // One notch is one step; swallow the smoothed delta so no parent scrolls.
-                let scroll = ui.input_mut(|i| {
-                    i.smooth_scroll_delta.y = 0.0;
-                    i.raw_scroll_delta.y
-                });
+                let scroll = super::wheel::take(ui);
                 if scroll.abs() > 0.5 {
                     *self.value = step_value(
                         *self.value,
@@ -240,7 +234,7 @@ impl Widget for Numeral<'_> {
         }
 
         if let Some(rows) = self.list {
-            let list_id = numeral_list_id_of(self.id_salt.unwrap_or(egui::Id::NULL));
+            let list_id = numeral_list_id_of(self.id_salt);
             let mut shown = PopupList::is_open(ui.ctx(), list_id);
             if resp.clicked() && !alt && !resp.double_clicked() {
                 shown = !shown;
@@ -323,7 +317,7 @@ pub struct Stepper<'a> {
     accent: bool,
     format: Option<&'a dyn Fn(i32) -> String>,
     parse: Option<entry::Reader<'a>>,
-    id_salt: Option<egui::Id>,
+    id_salt: Option<egui::IdSalt>,
     style: Type,
     chevron: f32,
     height: f32,
@@ -394,8 +388,8 @@ impl<'a> Stepper<'a> {
     }
     /// Tell two steppers with the same caption apart. Also names the stepper's list for
     /// [`Stepper::set_list_open`].
-    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
-        self.id_salt = Some(egui::Id::new(salt));
+    pub fn id_salt(mut self, salt: impl egui::AsIdSalt) -> Self {
+        self.id_salt = Some(egui::IdSalt::new(salt));
         self
     }
     /// The value's text style. Defaults to [`Type::READOUT`].
@@ -441,26 +435,26 @@ impl<'a> Stepper<'a> {
 
     /// The id of the list of the stepper with `id_salt` (or caption).
     #[must_use]
-    pub fn list_id(id_salt: impl std::hash::Hash) -> egui::Id {
-        list_id_of(egui::Id::new(id_salt))
+    pub fn list_id(id_salt: impl egui::AsIdSalt) -> egui::Id {
+        list_id_of(egui::IdSalt::new(id_salt))
     }
 
     /// Open or close the list of the stepper with `id_salt` (or caption), as a click on its
     /// value would.
-    pub fn set_list_open(ctx: &egui::Context, id_salt: impl std::hash::Hash, open: bool) {
+    pub fn set_list_open(ctx: &egui::Context, id_salt: impl egui::AsIdSalt, open: bool) {
         PopupList::set_open(ctx, Self::list_id(id_salt), open);
     }
 
     /// Whether the list of the stepper with `id_salt` (or caption) is open.
     #[must_use]
-    pub fn list_open(ctx: &egui::Context, id_salt: impl std::hash::Hash) -> bool {
+    pub fn list_open(ctx: &egui::Context, id_salt: impl egui::AsIdSalt) -> bool {
         PopupList::is_open(ctx, Self::list_id(id_salt))
     }
 }
 
 /// The list id of a stepper whose salt is already an id.
-fn list_id_of(salt: egui::Id) -> egui::Id {
-    egui::Id::new("zs-stepper-list").with(salt)
+fn list_id_of(salt: egui::IdSalt) -> egui::Id {
+    egui::Id::unique("zs-stepper-list").with(salt)
 }
 
 impl Widget for Stepper<'_> {
@@ -519,8 +513,10 @@ impl Widget for Stepper<'_> {
         x += chev_w;
         let mark_r = Rect::from_min_size(Pos2::new(x, rect.top()), vec2(mark_w, h));
 
-        let salt = self.id_salt.unwrap_or_else(|| egui::Id::new(self.caption));
-        let base = ui.id().with(("zs-stepper", salt));
+        let salt = self
+            .id_salt
+            .unwrap_or_else(|| egui::IdSalt::new(self.caption));
+        let base = ui.scope_id().with(("zs-stepper", salt));
         let dec = ui.interact(dec_r, base.with("dec"), Sense::click());
         let inc = ui.interact(inc_r, base.with("inc"), Sense::click());
         let value = ui.interact(value_r, base.with("value"), Sense::click());
@@ -568,11 +564,7 @@ impl Widget for Stepper<'_> {
             } else if inc.clicked() {
                 *self.value = step_value(*self.value, step, lo, hi, wrap);
             } else if ui.rect_contains_pointer(rect) {
-                // One notch is one step; swallow the smoothed delta so no parent scrolls.
-                let scroll = ui.input_mut(|i| {
-                    i.smooth_scroll_delta.y = 0.0;
-                    i.raw_scroll_delta.y
-                });
+                let scroll = super::wheel::take(ui);
                 if scroll.abs() > 0.5 {
                     let d = if scroll > 0.0 { step } else { -step };
                     *self.value = step_value(*self.value, d, lo, hi, wrap);

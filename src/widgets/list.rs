@@ -35,7 +35,7 @@ const TEXT_INSET: f32 = 10.0;
 /// # egui::__run_test_ui(|ui| {
 /// use zerosize_ui::PopupList;
 ///
-/// let id = egui::Id::new("wave-list");
+/// let id = egui::Id::unique("wave-list");
 /// let waves = ["SAW", "TRI", "SQUARE"];
 /// let anchor = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(60.0, 20.0));
 /// if PopupList::is_open(ui.ctx(), id) {
@@ -157,7 +157,7 @@ impl<'a, S: AsRef<str>> PopupList<'a, S> {
         let skin = Skin::current(ui.ctx());
         let bounds = self
             .within
-            .unwrap_or_else(|| ui.ctx().screen_rect().shrink(20.0));
+            .unwrap_or_else(|| ui.ctx().content_rect().shrink(20.0));
         let size = self.size(ui);
         let col_w = self.column_width(ui);
         let mut min = pos2(anchor.min.x - PAD, anchor.max.y + GAP);

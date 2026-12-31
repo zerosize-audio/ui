@@ -1,10 +1,8 @@
 //! Status boxes and read-only memory: what a page reports rather than what it edits.
 
-use egui::{
-    Align2, Color32, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, vec2,
-};
+use egui::{Align2, CornerRadius, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, vec2};
 
-use crate::{Button, Skin, Type, metrics, text::paint_tracked};
+use crate::{Button, Skin, Type, metrics, text::paint_tracked, translucent};
 
 /// Inset of a [`Notice`]'s content from its edges.
 const NOTICE_PAD: f32 = 14.0;
@@ -122,16 +120,16 @@ impl<'a> Notice<'a> {
                     },
                 );
                 job.wrap.max_width = wrap;
-                let galley = ui.fonts(|f| f.layout_job(job));
+                let galley = ui.fonts_mut(|f| f.layout_job(job));
                 let h = (galley.size().y + 2.0 * 12.0).max(48.0);
                 let (rect, response) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
                 let p = ui.painter();
                 let radius = CornerRadius::same(metrics::RADIUS_MD);
-                p.rect_filled(rect, radius, with_alpha(skin.danger, 18));
+                p.rect_filled(rect, radius, translucent(skin.danger, 18));
                 p.rect_stroke(
                     rect,
                     radius,
-                    Stroke::new(1.0_f32, with_alpha(skin.danger, 120)),
+                    Stroke::new(1.0_f32, translucent(skin.danger, 120)),
                     StrokeKind::Inside,
                 );
                 p.with_clip_rect(rect.shrink(1.0)).galley(
@@ -156,10 +154,6 @@ impl<'a> Notice<'a> {
             }
         }
     }
-}
-
-fn with_alpha(c: Color32, a: u8) -> Color32 {
-    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
 }
 
 /// A read-only grid of numbered memory cells, read along the rows: a sequencer's step memory,
@@ -280,7 +274,7 @@ impl<'a> MemoryGrid<'a> {
                 skin.line()
             };
             if current && self.live {
-                p.rect_filled(cell, cell_radius, with_alpha(skin.accent, 28));
+                p.rect_filled(cell, cell_radius, translucent(skin.accent, 28));
             }
             p.rect_stroke(
                 cell,
@@ -313,7 +307,7 @@ impl<'a> MemoryGrid<'a> {
             );
         }
         if len == 0 && !self.empty.is_empty() {
-            p.rect_filled(rect.shrink(1.0), radius, with_alpha(skin.well(), 190));
+            p.rect_filled(rect.shrink(1.0), radius, translucent(skin.well(), 190));
             paint_tracked(
                 p,
                 rect.center(),

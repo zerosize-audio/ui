@@ -22,7 +22,7 @@ const KEY_H: f32 = 32.0;
 pub struct Popover<'a> {
     title: &'a str,
     width: f32,
-    id_salt: Option<egui::Id>,
+    id_salt: Option<egui::IdSalt>,
 }
 
 /// What [`Popover::show`] returns.
@@ -51,8 +51,8 @@ impl<'a> Popover<'a> {
         self.width = w;
         self
     }
-    pub fn id_salt(mut self, salt: impl std::hash::Hash) -> Self {
-        self.id_salt = Some(egui::Id::new(salt));
+    pub fn id_salt(mut self, salt: impl egui::AsIdSalt) -> Self {
+        self.id_salt = Some(egui::IdSalt::new(salt));
         self
     }
     /// Show the panel with its top-left at `at` (moved to stay inside the screen).
@@ -63,7 +63,10 @@ impl<'a> Popover<'a> {
         add_contents: impl FnOnce(&mut Ui) -> R,
     ) -> PopoverResponse<R> {
         let skin = Skin::current(ctx);
-        let id = Id::new("zs-popover").with(self.id_salt.unwrap_or_else(|| Id::new(self.title)));
+        let id = Id::unique("zs-popover").with(
+            self.id_salt
+                .unwrap_or_else(|| egui::IdSalt::new(self.title)),
+        );
         // Escape belongs to a focused text field (the entry or a name editor) when there is one.
         let mut close = ctx.memory(egui::Memory::focused).is_none()
             && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, egui::Key::Escape));
@@ -104,7 +107,7 @@ impl<'a> Popover<'a> {
                             vec2(CLOSE_HIT, CLOSE_HIT),
                         );
                         let resp = ui
-                            .interact(hit, ui.id().with("zs-close"), Sense::click())
+                            .interact(hit, ui.scope_id().with("zs-close"), Sense::click())
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         if resp.clicked() {
                             close = true;
@@ -189,7 +192,7 @@ pub fn key_group(ui: &mut Ui, keys: &[Key<'_>]) -> KeyHit {
         Stroke::new(1.0_f32, skin.line_hi()),
         StrokeKind::Inside,
     );
-    let base = ui.id().with("zs-key-group");
+    let base = ui.scope_id().with("zs-key-group");
     let mut hit = KeyHit {
         clicked: None,
         hovered: None,

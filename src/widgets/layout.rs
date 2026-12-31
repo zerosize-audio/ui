@@ -258,8 +258,8 @@ impl Widget for Field<'_> {
                 let mut edit = egui::TextEdit::singleline(s)
                     .font(font.clone())
                     .text_color(skin.ink)
-                    .frame(false)
-                    .vertical_align(egui::Align::Center);
+                    .frame(egui::Frame::NONE)
+                    .align(Align2::LEFT_CENTER);
                 if let Some(h) = self.hint {
                     edit = edit.hint_text(egui::RichText::new(h).font(font).color(skin.ink_3()));
                 }
