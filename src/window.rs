@@ -7,7 +7,9 @@
 //! the size the grip asks for to [`request_size`]. The scale range is the kit's ([`MIN_SCALE`] to
 //! [`MAX_SCALE`]) unless a plugin passes its own [`ScaleLimits`] to the `*_within` functions.
 
-use egui::{Context, CursorIcon, Id, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use std::num::NonZeroUsize;
+
+use egui::{Context, CursorIcon, Event, Id, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
 use crate::Skin;
 
@@ -177,38 +179,126 @@ pub fn apply_zoom_within(
 ) {
     ctx.options_mut(|o| o.zoom_with_keyboard = false);
     let scale = limits.current_scale(window, design);
-    if (ctx.zoom_factor() - scale).abs() <= 1e-4 {
+    let zoomed = (ctx.zoom_factor() - scale).abs() > 1e-4;
+    let resized = ctx
+        .plugin_or_default::<WindowInput>()
+        .lock()
+        .window
+        .replace(window)
+        .is_some_and(|before| before != window);
+    if !zoomed && !resized {
         return;
     }
-    let passes = ctx.options(|o| o.max_passes.get());
+    // At once, not by `set_zoom_factor`: egui would lay the next pass out on this pass's screen,
+    // which is the window as it was before a resize.
+    // The passes this frame may take. egui read it at the frame's start, so a rise counts later.
+    let passes = ctx.options_mut(|o| {
+        o.zoom_factor = scale;
+        let now = o.max_passes;
+        // A backend that lays out once stays with that.
+        if now.get() > 1 {
+            o.max_passes = now.max(PASSES);
+        }
+        now.get()
+    });
     if ctx.current_pass_index() + 1 < passes {
-        // Laid out again this frame at the new zoom, on a screen egui rescales to match.
-        ctx.set_zoom_factor(scale);
-        let pass = ctx.cumulative_pass_nr();
-        ctx.data_mut(|d| d.insert_temp(next_zoom_id(), (pass, scale)));
+        let screen = Vec2::new(window.0 as f32, window.1 as f32) / scale;
+        ctx.with_plugin(|input: &mut WindowInput| input.next_screen = Some(screen));
         ctx.request_discard("window scale changed");
-    } else {
-        ctx.options_mut(|o| o.zoom_factor = scale);
     }
-    request_size(ctx, window);
+    if zoomed {
+        request_size(ctx, window);
+    }
 }
 
 /// Ask the backend for a window of `size` logical points, through egui's `InnerSize` command
 /// (which counts in zoomed points). The last request of a frame wins, so call it after
 /// [`apply_zoom`]. The editor must be resizable for its backend to follow.
 pub fn request_size(ctx: &Context, size: (u32, u32)) {
-    let pass = ctx.cumulative_pass_nr();
-    let zoom = match ctx.data(|d| d.get_temp::<(u64, f32)>(next_zoom_id())) {
-        Some((at, zoom)) if at == pass => zoom,
-        _ => ctx.zoom_factor(),
-    };
+    let zoom = ctx.zoom_factor();
     let size = Vec2::new(size.0 as f32, size.1 as f32) / zoom;
     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
 }
 
-/// Where [`apply_zoom`] leaves the zoom the frame ends on, and the pass it set it in.
-fn next_zoom_id() -> Id {
-    Id::unique("zerosize-ui::next-zoom")
+/// The passes a frame may take: one more for the zoom, and one for a window resized in that.
+const PASSES: NonZeroUsize = NonZeroUsize::new(3).unwrap();
+
+/// Keeps what egui is told of the window and the pointer right while the window is resized (from
+/// VXT). [`apply_zoom`] adds it to the context.
+///
+/// - egui repeats a discarded pass with the screen it began the frame with. The repeat gets the
+///   window as it is now.
+/// - egui keeps the pointer's last position in the zoom of that time. A pointer that rests while
+///   the zoom changes is given again, or the grip would read it wrongly and grow the window.
+/// - macOS reports that the pointer left the window even while a button is held. It is held back
+///   until the last button is up, or a grip pulled outward would stop at once.
+#[derive(Default)]
+struct WindowInput {
+    /// The window at the last [`apply_zoom`], in logical points.
+    window: Option<(u32, u32)>,
+    /// The screen for the pass that repeats this one, in its points.
+    next_screen: Option<Vec2>,
+    /// The pointer in the window's logical points, and the zoom egui was given it in.
+    pointer: Option<(Vec2, f32)>,
+    /// The buttons held, one bit for each.
+    held: u32,
+    /// The pointer left the window while a button was held.
+    left: bool,
+}
+
+impl egui::Plugin for WindowInput {
+    fn debug_name(&self) -> &'static str {
+        "zerosize-ui::window"
+    }
+
+    fn input_hook(&mut self, ctx: &Context, input: &mut egui::RawInput) {
+        let zoom = ctx.zoom_factor();
+        if let Some(size) = self.next_screen.take() {
+            input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, size));
+        }
+        let screen = input.screen_rect;
+        let outside = |p: Pos2| screen.is_some_and(|r| !r.contains(p));
+        let mut events = Vec::with_capacity(input.events.len() + 1);
+        for event in input.events.drain(..) {
+            match event {
+                Event::PointerMoved(p) => self.pointer = Some((p.to_vec2() * zoom, zoom)),
+                Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    ..
+                } => {
+                    self.pointer = Some((pos.to_vec2() * zoom, zoom));
+                    let bit = 1 << button as u32;
+                    if pressed {
+                        self.held |= bit;
+                    } else {
+                        self.held &= !bit;
+                    }
+                    if self.held == 0 && std::mem::take(&mut self.left) && outside(pos) {
+                        self.pointer = None;
+                        events.push(event);
+                        events.push(Event::PointerGone);
+                        continue;
+                    }
+                }
+                Event::PointerGone if self.held != 0 => {
+                    self.left = true;
+                    continue;
+                }
+                Event::PointerGone => self.pointer = None,
+                _ => {}
+            }
+            events.push(event);
+        }
+        if let Some((at, given)) = &mut self.pointer
+            && (*given - zoom).abs() > 1e-6
+        {
+            *given = zoom;
+            events.push(Event::PointerMoved((*at / zoom).to_pos2()));
+        }
+        input.events = events;
+    }
 }
 
 /// The zoom this pass is laid out at (pixels per point over the display's own).
@@ -276,7 +366,7 @@ pub fn resize_grip_within(
         let held = ui.data(|d| d.get_temp::<Vec2>(grab)).unwrap_or_default();
         ui.input(|i| {
             i.events.iter().rev().find_map(|e| match e {
-                egui::Event::PointerMoved(p) => Some(*p),
+                Event::PointerMoved(p) => Some(*p),
                 _ => None,
             })
         })

@@ -11,7 +11,7 @@ categories = ["gui", "multimedia::audio"]
 include = ["src/**", "assets/**", "examples/**", "README.md", "Cargo.toml", "LICENSE-*"]
 
 [workspace]
-members = ["dialog"]
+members = ["dialog", "x11"]
 
 [dependencies]
 # Same egui as the plugins' nice-plug-egui, so `zerosize_ui` widgets take its `Ui` directly.
