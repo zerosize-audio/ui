@@ -253,4 +253,4 @@ zerosize-dialog = { git = "https://github.com/zerosize-audio/ui", rev = "…" }
 
 ## Fonts and licences
 
-Geist and Geist Mono (SIL OFL 1.1, `assets/fonts/OFL.txt`) are embedded. Code: MIT OR Apache-2.0.
+Geist and Geist Mono (SIL OFL 1.1, `assets/fonts/OFL.txt`) are embedded, at weight 400 and with hinting added so small text stays crisp on 1× displays. `assets/fonts/hint.py` makes them from the upstream variable fonts. Code: MIT OR Apache-2.0.

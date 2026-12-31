@@ -7,8 +7,8 @@ use egui::{
     Rect, TextFormat, epaint::text::FontsView, text::LayoutJob,
 };
 
-const GEIST: &[u8] = include_bytes!("../assets/fonts/Geist-VariableFont_wght.ttf");
-const GEIST_MONO: &[u8] = include_bytes!("../assets/fonts/GeistMono-VariableFont_wght.ttf");
+const GEIST: &[u8] = include_bytes!("../assets/fonts/Geist-Regular.ttf");
+const GEIST_MONO: &[u8] = include_bytes!("../assets/fonts/GeistMono-Regular.ttf");
 
 /// Family name of Geist (sans) in egui's font definitions.
 pub const SANS: &str = "zs-geist";
