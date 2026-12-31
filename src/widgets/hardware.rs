@@ -5,7 +5,7 @@ use egui::{
     Ui, Vec2, Widget, vec2,
 };
 
-use crate::{Skin, Type, entry, text::paint_tracked, text::tracked_width};
+use crate::{Skin, Type, entry, text::paint_tracked, text::tracked_width, translucent};
 
 /// Paint an LED of `color` at `brightness` (0..=255) centred at `c`: a glow of two soft discs
 /// and the dot. Dark, it shows as an unlit `grid` dot.
@@ -16,7 +16,7 @@ pub fn led(painter: &Painter, c: Pos2, radius: f32, color: Color32, brightness: 
         return;
     }
     let b = f32::from(brightness) / 255.0;
-    let a = |x: f32| Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), x as u8);
+    let a = |x: f32| translucent(color, x as u8);
     painter.circle_filled(c, radius * 3.0, a(b * 36.0));
     painter.circle_filled(c, radius * 1.8, a(b * 60.0));
     painter.circle_filled(c, radius, a(40.0 + b * 215.0));
@@ -877,8 +877,7 @@ impl Widget for Waveform<'_> {
         }
         let Some(crop) = self.crop else { return resp };
         let x_of = |t: f32| inner.left() + t * inner.width();
-        let g = skin.ground;
-        let dim = Color32::from_rgba_unmultiplied(g.r(), g.g(), g.b(), 200);
+        let dim = translucent(skin.ground, 200);
         if crop.0 > 0.0 {
             p.rect_filled(
                 Rect::from_min_max(rect.min, Pos2::new(x_of(crop.0), rect.bottom())),

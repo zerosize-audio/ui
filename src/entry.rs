@@ -110,7 +110,7 @@ pub fn show(ui: &mut Ui, key: Id, at: Rect, read: &dyn Fn(&str) -> Option<i32>) 
     let mut e = stored(ui.ctx()).filter(|e| e.key == key)?;
     let skin = Skin::current(ui.ctx());
     let field = Rect::from_center_size(at.center(), vec2(at.width().max(76.0), 30.0));
-    let screen = ui.ctx().screen_rect();
+    let screen = ui.ctx().content_rect();
     let clip = ui.clip_rect();
     let field = move_inside(
         field,

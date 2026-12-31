@@ -602,7 +602,7 @@ pub fn note(ui: &mut Ui, text: &str) -> Response {
         },
     );
     job.wrap.max_width = ui.available_width();
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let (rect, resp) = ui.allocate_exact_size(galley.size(), Sense::hover());
     ui.painter().galley(rect.min, galley, skin.ink_3());
     resp

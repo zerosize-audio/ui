@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use egui::{
-    Align2, Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Painter, Pos2, Rect,
-    vec2,
+    Align2, Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Galley, Painter, Pos2,
+    Rect, TextFormat, epaint::text::FontsView, text::LayoutJob,
 };
 
 const GEIST: &[u8] = include_bytes!("../assets/fonts/Geist-VariableFont_wght.ttf");
@@ -52,16 +52,18 @@ pub fn install_fonts(ctx: &Context) {
 /// Widgets resolve through this, so a frame drawn before [`install_fonts`] takes effect
 /// (egui applies new fonts on the next frame) falls back instead of panicking.
 #[must_use]
-pub fn resolve(fonts: &egui::epaint::Fonts, font: FontId) -> FontId {
+pub fn resolve(fonts: &FontsView<'_>, font: FontId) -> FontId {
     match &font.family {
-        FontFamily::Name(name) if !fonts.families().contains(&font.family) => FontId::new(
-            font.size,
-            if &**name == MONO {
-                FontFamily::Monospace
-            } else {
-                FontFamily::Proportional
-            },
-        ),
+        FontFamily::Name(name) if !fonts.definitions().families.contains_key(&font.family) => {
+            FontId::new(
+                font.size,
+                if &**name == MONO {
+                    FontFamily::Monospace
+                } else {
+                    FontFamily::Proportional
+                },
+            )
+        }
         _ => font,
     }
 }
@@ -173,24 +175,29 @@ pub fn center_for_baseline(baseline: f32, style: Type) -> f32 {
     baseline - style.size * CAP_HEIGHT / 2.0
 }
 
-fn glyph_widths(painter: &Painter, font: &FontId, text: &str) -> Vec<f32> {
-    painter.fonts(|f| text.chars().map(|c| f.glyph_width(font, c)).collect())
-}
-
-fn font_of(painter: &Painter, style: Type) -> FontId {
-    painter.fonts(|f| resolve(f, style.font()))
+/// `text` in `style` on one line. Laid out as a whole, so egui places each glyph to a quarter of
+/// a pixel; glyphs painted one by one would each snap to a whole one and space unevenly.
+fn layout(painter: &Painter, style: Type, text: &str, color: Color32) -> Arc<Galley> {
+    let format = TextFormat {
+        font_id: painter.fonts(|f| resolve(f, style.font())),
+        extra_letter_spacing: style.tracking,
+        color,
+        ..Default::default()
+    };
+    painter.layout_job(LayoutJob {
+        break_on_newline: false,
+        ..LayoutJob::single_section(text.to_owned(), format)
+    })
 }
 
 /// Width of `text` in `style`, tracking included (none after the last glyph).
 #[must_use]
 pub fn tracked_width(painter: &Painter, style: Type, text: &str) -> f32 {
-    let w = glyph_widths(painter, &font_of(painter, style), text);
-    w.iter().sum::<f32>() + style.tracking * w.len().saturating_sub(1) as f32
+    layout(painter, style, text, Color32::PLACEHOLDER).size().x
 }
 
-/// Draw `text` in `style` anchored at `pos`, one glyph at a time so letter spacing is exact
-/// and the text stays centred (egui's own `extra_letter_spacing` also pads the last glyph).
-/// A `CENTER` anchor centres the capitals on `pos`. Returns the drawn rect.
+/// Draw `text` in `style` anchored at `pos`. A `CENTER` anchor centres the capitals on `pos`.
+/// Returns the drawn rect.
 pub fn paint_tracked(
     painter: &Painter,
     pos: Pos2,
@@ -199,25 +206,9 @@ pub fn paint_tracked(
     style: Type,
     color: Color32,
 ) -> Rect {
-    let font = font_of(painter, style);
-    if style.tracking.abs() < f32::EPSILON {
-        return painter.text(pos, align, text, font, color);
-    }
-    let widths = glyph_widths(painter, &font, text);
-    let width = widths.iter().sum::<f32>() + style.tracking * widths.len().saturating_sub(1) as f32;
-    let height = painter.fonts(|f| f.row_height(&font));
-    let rect = align.anchor_size(pos, vec2(width, height));
-    let mut x = rect.left();
-    for (c, w) in text.chars().zip(widths) {
-        painter.text(
-            Pos2::new(x, rect.center().y),
-            Align2::LEFT_CENTER,
-            c,
-            font.clone(),
-            color,
-        );
-        x += w + style.tracking;
-    }
+    let galley = layout(painter, style, text, color);
+    let rect = align.anchor_size(pos, galley.size());
+    painter.galley(rect.min, galley, color);
     rect
 }
 

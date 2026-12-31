@@ -14,8 +14,9 @@ include = ["src/**", "assets/**", "examples/**", "README.md", "Cargo.toml", "LIC
 members = ["dialog"]
 
 [dependencies]
-# Same egui as nih_plug_egui resolves to, so `zerosize_ui` widgets take its `Ui` directly.
-egui = { version = "0.31", default-features = false }
+# Same egui as the plugins' nih_plug_egui (the one in the egui-baseview repository), so
+# `zerosize_ui` widgets take its `Ui` directly. Move the two together.
+egui = { version = "0.33", default-features = false }
 
 [dev-dependencies]
 png = "0.17"

@@ -211,6 +211,7 @@ impl Backdrop for Scanlines {
             let line = Color32::from_black_alpha((self.strength * 255.0).round() as u8);
             let image = egui::ColorImage {
                 size: [1, 3],
+                source_size: egui::vec2(1.0, 3.0),
                 pixels: vec![line, Color32::TRANSPARENT, Color32::TRANSPARENT],
             };
             let opts = egui::TextureOptions {

@@ -1,6 +1,6 @@
 # zerosize-ui
 
-The line-art control kit shared by Zerosize Audio plugin editors, for **egui 0.31** (the version `nih_plug_egui` resolves to, so these widgets take its `Ui` directly).
+The line-art control kit shared by Zerosize Audio plugin editors, for **egui 0.33** (the version of the `nih_plug_egui` in [egui-baseview](https://github.com/BillyDM/egui-baseview), so these widgets take its `Ui` directly; the one in the nih-plug repository is still on 0.31 and will not fit).
 
 A plugin picks three colours. Every control, font, size and gesture is fixed, so VXT, Bluebox, K5000RS and every later plugin look like one family.
 
@@ -42,15 +42,20 @@ The accent marks *one* thing at a time: the current page, a switched-on engine, 
 
 ## Wiring it into nih-plug
 
+```toml
+nih_plug_egui = { git = "https://github.com/BillyDM/egui-baseview", branch = "egui_33" }
+```
+
 ```rust
-use nih_plug_egui::{create_egui_editor, egui};
+use nih_plug_egui::{EguiSettings, create_egui_editor, egui};
 use zerosize_ui::{Knob, Skin, metrics};
 
 create_egui_editor(
     editor_state,
     (),
-    |ctx, _| zerosize_ui::install(ctx, Skin::BLUEPRINT), // fonts + colours, once
-    move |ctx, setter, _| {
+    EguiSettings::default(),
+    |ctx, _, _| zerosize_ui::install(ctx, Skin::BLUEPRINT), // fonts + colours, once
+    move |ctx, setter, _, _| {
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
             let plate = zerosize_ui::faceplate(ui);
             // … lay out the page on the 1280 × 960 canvas …

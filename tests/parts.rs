@@ -626,3 +626,19 @@ fn an_unused_memory_grid_says_so() {
     });
     assert!(find(&out, "EMPTY").is_some());
 }
+
+/// egui 0.32 made `from_rgba_unmultiplied` dimmer; glows and tints keep the values they had.
+#[test]
+fn translucent_colours_keep_their_brightness() {
+    for ([r, g, b, a], want) in [
+        ([255, 90, 31, 60], [133, 43, 11, 60]),
+        ([230, 240, 220, 70], [128, 134, 123, 70]),
+        ([10, 10, 10, 200], [8, 8, 8, 200]),
+        ([214, 217, 224, 200], [192, 195, 201, 200]),
+        ([214, 217, 224, 0], [0, 0, 0, 0]),
+        ([214, 217, 224, 255], [214, 217, 224, 255]),
+    ] {
+        let got = zerosize_ui::translucent(Color32::from_rgb(r, g, b), a);
+        assert_eq!(got.to_array(), want);
+    }
+}

@@ -7,7 +7,7 @@
 
 mod support;
 
-use egui::{Color32, Pos2, Rect, UiBuilder, vec2};
+use egui::{Pos2, Rect, UiBuilder, vec2};
 use zerosize_ui::{
     AmountSlider, Backdrop, Bar, Button, Capsule, Cell, Envelope, Field, Header, Icon, Key, Knob,
     KnobSize, KnobStyle, Label, LevelMeter, Mark, Node, NodeGraph, NodeLayout, NodeState, Numeral,
@@ -267,10 +267,7 @@ impl Backdrop for WireBox {
             )
         };
         let ink = skin.line_hi();
-        let stroke = egui::Stroke::new(
-            1.0_f32,
-            Color32::from_rgba_unmultiplied(ink.r(), ink.g(), ink.b(), 70),
-        );
+        let stroke = egui::Stroke::new(1.0_f32, zerosize_ui::translucent(ink, 70));
         let mut shapes = Vec::new();
         let mut seg = |a: [f32; 3], b: [f32; 3]| {
             shapes.push(egui::Shape::line_segment([project(a), project(b)], stroke));

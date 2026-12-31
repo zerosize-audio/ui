@@ -303,6 +303,18 @@ impl Default for Skin {
     }
 }
 
+/// `color` at `alpha`, its light scaled linearly: the see-through colour of glows and tints.
+/// egui's own `from_rgba_unmultiplied` did this up to 0.31 and gives a dimmer colour since.
+#[must_use]
+pub fn translucent(color: Color32, alpha: u8) -> Color32 {
+    use egui::ecolor::{gamma_u8_from_linear_f32, linear_f32_from_gamma_u8};
+    let a = f32::from(alpha) / 255.0;
+    let [r, g, b, _] = color
+        .to_array()
+        .map(|c| gamma_u8_from_linear_f32(linear_f32_from_gamma_u8(c) * a));
+    Color32::from_rgba_premultiplied(r, g, b, alpha)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

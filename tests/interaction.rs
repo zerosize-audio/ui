@@ -234,7 +234,7 @@ fn clicks_select_segments_tabs_and_toggle_capsules() {
     // Capsule 36 + spacing; segment row 29 high; "C" is the third option.
     let mono = |c: char| {
         s.ctx
-            .fonts(|f| f.glyph_width(&zerosize_ui::text::mono(13.0), c))
+            .fonts_mut(|f| f.glyph_width(&zerosize_ui::text::mono(13.0), c))
     };
     let x_c = mono('A') + 24.0 + mono('B') + 24.0 + mono('C') / 2.0;
     click(&mut s, Pos2::new(x_c, 36.0 + 3.0 + 14.0), &mut draw);

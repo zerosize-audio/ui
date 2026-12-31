@@ -157,7 +157,7 @@ impl<'a, S: AsRef<str>> PopupList<'a, S> {
         let skin = Skin::current(ui.ctx());
         let bounds = self
             .within
-            .unwrap_or_else(|| ui.ctx().screen_rect().shrink(20.0));
+            .unwrap_or_else(|| ui.ctx().content_rect().shrink(20.0));
         let size = self.size(ui);
         let col_w = self.column_width(ui);
         let mut min = pos2(anchor.min.x - PAD, anchor.max.y + GAP);
