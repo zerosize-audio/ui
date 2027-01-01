@@ -267,6 +267,7 @@ impl Skin {
     /// Make this the skin every widget in `ctx` draws with, and set egui's own visuals
     /// (text edits, selection, tooltips) to match.
     pub fn install(self, ctx: &Context) {
+        crate::loaded::keep_graphics();
         ctx.data_mut(|d| d.insert_temp(Self::slot(), self));
         ctx.global_style_mut(|s| {
             let v = &mut s.visuals;

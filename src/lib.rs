@@ -22,6 +22,7 @@
 
 mod backdrop;
 pub mod entry;
+mod loaded;
 pub mod metrics;
 mod skin;
 pub mod text;
