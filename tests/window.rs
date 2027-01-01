@@ -280,3 +280,46 @@ fn a_move_in_the_frame_of_the_release_counts() {
     assert_eq!(w.size(), (800, 600));
     assert!((settled.expect("settled on release") - 1.25).abs() < 1e-3);
 }
+
+/// At many places of the pointer the height is right between two points, and the last digit of
+/// the zoom decides which it is. The window of a grip held there changed in every frame.
+#[test]
+fn a_grip_held_still_keeps_the_window_still() {
+    for width in (400..1200).step_by(2) {
+        let mut w = Window::new(2.0);
+        let corner = w.size;
+        let inside = Vec2::splat(5.0);
+        let start = (corner - inside).to_pos2();
+        w.frame(vec![Event::PointerMoved(start)]);
+        w.button(start, true);
+        let to = Vec2::new(width as f32, width as f32 * 0.75 + 1.0);
+        let held = (to - inside).to_pos2();
+        for _ in 0..4 {
+            w.frame(vec![Event::PointerMoved(held)]);
+        }
+        let size = w.size();
+        assert!(size.0.abs_diff(width) <= 3, "{width}: {size:?}");
+        for _ in 0..4 {
+            // A hand that holds still sends the same place again.
+            let asked = w.frame(vec![Event::PointerMoved(held)]).request;
+            assert_eq!((asked, w.size()), (None, size), "held at {width}");
+        }
+    }
+}
+
+#[test]
+fn a_slow_drag_gets_all_the_way_to_the_limits() {
+    let limits = ScaleLimits::new(0.5, 1.6);
+    for (from, step, end) in [(0.52, -1.0, limits.min), (1.58, 1.0, limits.max)] {
+        let mut w = Window::within(limits, from);
+        let mut at = (w.size - Vec2::splat(5.0)).to_pos2();
+        w.frame(vec![Event::PointerMoved(at)]);
+        w.button(at, true);
+        for _ in 0..30 {
+            at += Vec2::new(step, step * 0.75);
+            w.frame(vec![Event::PointerMoved(at)]);
+        }
+        w.button(at, false);
+        assert_eq!(w.size(), limits.scaled_size(DESIGN, end));
+    }
+}

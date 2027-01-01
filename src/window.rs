@@ -384,7 +384,12 @@ pub fn resize_grip_within(
     let mut ev = GripEvent::default();
     if let Some(scale) = wanted {
         let size = limits.scaled_size(design, scale);
-        if size != window {
+        // A place between two sizes can round to either, as each changes the zoom that the next
+        // is worked out with. A window that is a point off stays, except at the limits, where
+        // the scale is clamped and can't change like that.
+        let close = size.0.abs_diff(window.0) <= 1 && size.1.abs_diff(window.1) <= 1;
+        let between = limits.min < scale && scale < limits.max;
+        if size != window && !(dragging && close && between) {
             ev.request = Some(size);
         }
         if dragging {
