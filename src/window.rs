@@ -21,6 +21,9 @@ pub const MAX_SCALE: f32 = 2.5;
 const ASPECT_TOLERANCE: f32 = 0.02;
 /// The grip's square, in design points.
 pub const GRIP: f32 = 16.0;
+/// The least side of the square that takes hold of the grip, in the window's own points: in a small
+/// window the drawn one is too small to hit.
+const GRAB: f32 = 12.0;
 
 /// The scales a window may take: [`MIN_SCALE`] to [`MAX_SCALE`] by default. A plugin that
 /// keeps its own range (a design too dense to shrink far, a host that cannot show a large
@@ -344,8 +347,10 @@ pub fn resize_grip_within(
     let corner = ui.max_rect().max;
     let rect = Rect::from_min_max(corner - Vec2::splat(GRIP), corner);
     let id = Id::unique("zerosize-ui::resize-grip");
+    let grab_side = GRIP.max(GRAB / pass_zoom(ui.ctx()));
+    let hit = Rect::from_min_max(corner - Vec2::splat(grab_side), corner);
     let resp = ui
-        .interact(rect, id, Sense::click_and_drag())
+        .interact(hit, id, Sense::click_and_drag())
         .on_hover_cursor(CursorIcon::ResizeNwSe);
     // The frame of the release too: on a slow frame the last move comes with it.
     let dragging = resp.dragged() || resp.drag_stopped();

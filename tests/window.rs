@@ -2,7 +2,7 @@
 //! `InnerSize` command and also resizes itself by any change of zoom.
 
 use egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Vec2, ViewportCommand};
-use zerosize_ui::window::{self, GripEvent};
+use zerosize_ui::window::{self, GripEvent, ScaleLimits};
 
 const DESIGN: (u32, u32) = (640, 480);
 
@@ -11,15 +11,21 @@ struct Window {
     /// Logical points.
     size: Vec2,
     time: f64,
+    limits: ScaleLimits,
 }
 
 impl Window {
     fn new(scale: f32) -> Self {
-        let (w, h) = window::scaled_size(DESIGN, scale);
+        Self::within(ScaleLimits::DEFAULT, scale)
+    }
+
+    fn within(limits: ScaleLimits, scale: f32) -> Self {
+        let (w, h) = limits.scaled_size(DESIGN, scale);
         let mut s = Self {
             ctx: Context::default(),
             size: Vec2::new(w as f32, h as f32),
             time: 0.0,
+            limits,
         };
         s.frame(vec![]);
         s
@@ -55,13 +61,14 @@ impl Window {
         };
         self.time += 0.05;
         let real = self.size();
+        let limits = self.limits;
         let mut seen = GripEvent::default();
         let mut out = self.ctx.run_ui(raw, |ui| {
-            window::apply_zoom(ui.ctx(), real, DESIGN);
+            window::apply_zoom_within(ui.ctx(), real, DESIGN, limits);
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ui, |ui| {
-                    let ev = window::resize_grip(ui, real, DESIGN, 1.0);
+                    let ev = window::resize_grip_within(ui, real, DESIGN, 1.0, limits);
                     if let Some(size) = ev.request {
                         window::request_size(ui.ctx(), size);
                     }
@@ -122,6 +129,22 @@ fn a_resized_window_keeps_its_size_and_the_design_fills_it() {
         assert!((w.ctx.zoom_factor() - 1.5).abs() < 1e-4);
         let points = w.ctx.content_rect().size();
         assert!((points - Vec2::new(640.0, 480.0)).length() < 0.01);
+    }
+}
+
+#[test]
+fn a_small_window_can_be_grabbed_as_easily() {
+    let limits = ScaleLimits::new(0.3, 2.5);
+    for scale in [limits.min, 1.0] {
+        let mut w = Window::within(limits, scale);
+        w.frame(vec![]);
+        let at = (w.size - Vec2::splat(11.0)).to_pos2();
+        w.frame(vec![Event::PointerMoved(at)]);
+        w.button(at, true);
+        w.frame(vec![Event::PointerMoved(at + Vec2::new(64.0, 48.0))]);
+        w.button(at + Vec2::new(64.0, 48.0), false);
+        let grown = limits.scaled_size(DESIGN, scale + 0.1);
+        assert_eq!(w.size(), grown, "from {scale}");
     }
 }
 
