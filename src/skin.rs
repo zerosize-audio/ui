@@ -58,7 +58,7 @@ pub struct Neutrals {
     pub ink_off: f32,
     /// Graph dots, the off dot inside a node.
     pub grid: f32,
-    /// 1 px structure: faceplate frame, tab-bar rule, dividers.
+    /// 1 px structure: header and tab-bar rules, dividers.
     pub line: f32,
     /// Pressed wash on a button, the popover body.
     pub press: f32,
@@ -101,12 +101,14 @@ pub mod mix {
     pub const INK_OFF: f32 = 0.34;
     /// Graph dots, the off dot inside a node.
     pub const GRID: f32 = 0.30;
-    /// 1 px structure: faceplate frame, tab-bar rule, dividers.
+    /// 1 px structure: header and tab-bar rules, dividers.
     pub const LINE: f32 = 0.20;
     /// Pressed wash on a button.
     pub const PRESS: f32 = 0.10;
     /// Recessed wells: text fields, popups, typed-value entry.
     pub const FIELD: f32 = 0.07;
+    /// The bands behind the header and the tab bar.
+    pub const BAND: f32 = 0.045;
     /// Sunken drawing areas: the ground pushed this far *away* from ink.
     pub const WELL: f32 = 0.03;
 }
@@ -230,6 +232,13 @@ impl Skin {
     #[must_use]
     pub fn field(&self) -> Color32 {
         self.mix(self.neutrals.field)
+    }
+
+    /// The bands behind the header and the tab bar: lighter than a dark ground, darker than a
+    /// light one.
+    #[must_use]
+    pub fn band(&self) -> Color32 {
+        self.mix(mix::BAND)
     }
 
     /// WCAG contrast ratio between two colours (1..=21). Use it to vet a new preset:

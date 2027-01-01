@@ -5,11 +5,11 @@
 pub const CANVAS_W: f32 = 1280.0;
 /// Editor logical height.
 pub const CANVAS_H: f32 = 960.0;
-/// Top bar; the faceplate frame starts under it.
+/// Top bar; the faceplate starts under it.
 pub const HEADER_H: f32 = 60.0;
 /// Bottom tab bar: hairline, accent dot 18 below it, labels centred 44 below it.
 pub const TABBAR_H: f32 = 80.0;
-/// Gap between the window edge and the faceplate frame.
+/// Gap between the window edge and the faceplate.
 pub const PLATE_INSET: f32 = 10.0;
 /// Every header button, capsule and action button.
 pub const BUTTON_H: f32 = 36.0;
@@ -44,7 +44,7 @@ pub const SPACE_12: f32 = 48.0;
 pub const RADIUS_SM: u8 = 2;
 /// Things you press, type into or pick from: buttons, fields, number fields, switches.
 pub const RADIUS_MD: u8 = 3;
-/// Containers: the faceplate frame, pads, wells, the nav box.
+/// Containers: pads, wells, the nav box.
 pub const RADIUS_LG: u8 = 4;
 
 pub const STROKE_HAIR: f32 = 1.0;

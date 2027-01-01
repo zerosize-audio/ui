@@ -63,8 +63,8 @@ impl Widget for Readout<'_> {
 }
 
 /// The top 60 px bar: tracked wordmark, readouts, a status line, and right-aligned tools
-/// (Buttons, Capsules) drawn by `tools`. No fill and no rule: the faceplate frame under it
-/// is the separator.
+/// (Buttons, Capsules) drawn by `tools`. Its band and the hairline under it come from
+/// [`bands`](crate::bands), which [`faceplate`](crate::faceplate) and the like draw.
 ///
 /// # Examples
 ///
@@ -188,7 +188,7 @@ pub enum Spread {
     Edges,
 }
 
-/// Bottom page navigation: a hairline, labels centred 44 px under it, the active page in
+/// Bottom page navigation: a hairline across the window, labels centred 44 px under it, the active page in
 /// ink with an 8 px accent dot 18 px under the hairline. Place it in
 /// [`metrics::tabbar_rect`]; always the last thing on the screen.
 #[must_use = "add it with `ui.add(...)`"]
@@ -219,13 +219,13 @@ impl<S: AsRef<str>> Widget for TabBar<'_, S> {
         let (rect, mut resp) =
             ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
         let p = ui.painter();
-        p.hline(
-            rect.x_range(),
+        // The hairline and the insets go by the window, whatever chrome the bar sits in.
+        let screen = ui.ctx().content_rect();
+        p.with_clip_rect(screen).hline(
+            screen.x_range(),
             rect.top() + 0.5,
             Stroke::new(1.0_f32, skin.line()),
         );
-        // Insets are measured from the window edge, whatever chrome the bar sits in.
-        let screen = ui.ctx().content_rect();
         let inset = |by: f32| {
             Rect::from_x_y_ranges(
                 rect.left().max(screen.left() + by)..=rect.right().min(screen.right() - by),

@@ -23,8 +23,9 @@ Every other colour is an opaque mix of ground toward ink:
 | `line_hi()` | 52 % | control outlines, knob track, slider track, chain wire |
 | `ink_off()` | 34 % | disabled |
 | `grid()` | 30 % | graph dots, the off dot in a node |
-| `line()` | 20 % | faceplate frame, tab-bar rule, dividers |
+| `line()` | 20 % | header and tab-bar rules, dividers |
 | `field()` | 7 % | text fields, typed-value entry |
+| `band()` | 4.5 % | the bands behind the header and the tab bar |
 
 Presets: `Skin::STUDIO` (VXT), `Skin::BLUEPRINT` (Bluebox), `Skin::SILVER` (K5000RS).
 
@@ -129,12 +130,12 @@ The kit enforces these; follow them in hand-drawn parts too.
 | Rule | Value |
 |---|---|
 | Window margins | content 40 px from the window edge on every side; header tools end 40 px from the right edge |
-| Header | 60 px; readouts start 48 px after the wordmark, 40 px apart |
-| Tab bar | hairline 80 px above the window's bottom edge, active-tab dot 18 px under it, labels centred 44 px under it (`metrics::tabbar_rect`, `Chrome::tabbar`) |
+| Header | 60 px, on a band across the window with a hairline at its foot (`bands`); readouts start 48 px after the wordmark, 40 px apart |
+| Tab bar | on a band like the header's; hairline across the window, 80 px above its bottom edge, active-tab dot 18 px under it, labels centred 44 px under it (`metrics::tabbar_rect`, `Chrome::tabbar`) |
 | Text in a row | one shared baseline: the row centre plus half a READOUT cap height (`text::row_baseline`). Readouts, status, segments and captions in one row line up |
 | Centred text | egui centres Geist's capitals on the anchor exactly (`examples/measure.rs`); no optical drop |
 | Heights | 36 buttons and capsules (`BUTTON_H`), 30 settings controls (`ROW_H`), 40 standalone fields (`FIELD_H`) |
-| Radii | 3 for anything pressed, typed or picked (`RADIUS_MD`); 4 for containers: frame, pads, wells, nav box (`RADIUS_LG`); 2 inside switches (`RADIUS_SM`) |
+| Radii | 3 for anything pressed, typed or picked (`RADIUS_MD`); 4 for containers: pads, wells, nav box (`RADIUS_LG`); 2 inside switches (`RADIUS_SM`) |
 | Knob | slot id 22 px above the ring, caption 18 px below it (caps centres) |
 | Hover | actions (buttons, capsules, pads) brighten the outline to ink; value boxes (fields, number fields) to `ink_3` |
 | Responses | every widget's `Response::rect` is its whole allocated area |
@@ -142,7 +143,7 @@ The kit enforces these; follow them in hand-drawn parts too.
 Per-plugin choices, one per plugin:
 
 - `KnobStyle::Arc` (Bluebox, K5000RS): an arc from the start to the dot, always. `KnobStyle::Dot` (VXT, Digicore): the dot only, and the arc in accent while the knob is dragged or changed.
-- `Chrome::Frame` (a faceplate frame) or `Chrome::Rules` (a full-width hairline under the header, no frame), through `chrome_with`.
+- `Chrome::Frame` (the page's plate ends 10 px in from the window) or `Chrome::Rules` (it goes to the edges), through `chrome_with`. Both look the same. An editor that paints its own background calls `bands` after it.
 - `Spread::Cells` (eight or more tabs) or `Spread::Edges` (a few tabs, flush with the margins).
 
 ## Window scale and the resize grip
@@ -168,7 +169,7 @@ Both keep the scale within 0.6–2.5× of the design. A plugin with its own rang
 | `Node`, `signal_chain` | signal-flow blocks and the wired row of them |
 | `SignalChain` | the wired row with a grid of sources on its left (four oscillators 2 × 2 into FILTER, VCA, OUT); reports `ChainHit::Source` / `ChainHit::Node` |
 | `DotGraph`, `Envelope` | dotted-grid plots and ADSR drawings; `Envelope::delay` adds a delay stage, `proportional` gives stages width by time, `sustain_max` sets the sustain scale, `baseline` the zero line |
-| `Field`, `Label`, `body`, `rule`, `faceplate` | fields (`hint` in `ink_3` while empty, `char_limit`, `height`, `font`), tracked text, prose, dividers, the frame |
+| `Field`, `Label`, `body`, `rule`, `faceplate` | fields (`hint` in `ink_3` while empty, `char_limit`, `height`, `font`), tracked text, prose, dividers, the ground and bands |
 | `Segment` + `Mark::Accent` | compact accent-text choices: SYNC HOST INT, selector positions 1–8 |
 | `Switch` | boxed choice row for settings (HOST \| INTERNAL) |
 | `NumberField` | boxed integer (notes, CC numbers): same gestures as a knob, accent while learning; `parse` reads typed text with the plugin's own reader (a note name) |
@@ -219,7 +220,7 @@ impl zerosize_ui::Backdrop for Bg3d {
 let plate = zerosize_ui::faceplate_with(ui, page, &mut [&mut self.bg3d, &mut self.scanlines]);
 ```
 
-`faceplate_with` fills the ground and calls each layer, deepest first: `prepare`, then `set_page` (only when the page changes) and `set_pointer` (−1..=1, for parallax), then `step`, then `shape`. It keeps the frame rate up while any layer reports motion, then draws the faceplate frame on top.
+`faceplate_with` fills the ground and calls each layer, deepest first: `prepare`, then `set_page` (only when the page changes) and `set_pointer` (−1..=1, for parallax), then `step`, then `shape`. It keeps the frame rate up while any layer reports motion, then draws the bands of the header and the tab bar on top.
 
 Take line and fog colours from the `Skin` passed to `shape` (`Skin::linear` gives shader-ready RGB), so the machine follows the plugin's skin.
 

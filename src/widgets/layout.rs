@@ -4,24 +4,12 @@ use egui::{
 
 use crate::{Skin, Type, faceplate_with, metrics, text::paint_tracked, text::tracked_width};
 
-/// Fill the whole editor with ground and draw the faceplate frame (1 px `line`, 10 px in from
-/// the window, starting under the header). Returns the faceplate rect. Call first each frame.
+/// Fill the whole editor with ground and draw the header's and the tab bar's
+/// [`bands`](crate::bands). Returns the faceplate rect (10 px in from the window, starting under
+/// the header). Call first each frame.
 /// With a 3D or other background, use [`faceplate_with`](crate::faceplate_with) instead.
 pub fn faceplate(ui: &Ui) -> Rect {
     faceplate_with(ui, 0, &mut [])
-}
-
-/// Draw only the faceplate frame for `screen`; returns the faceplate rect.
-pub(crate) fn plate_frame(ui: &Ui, screen: Rect) -> Rect {
-    let skin = Skin::current(ui.ctx());
-    let plate = crate::backdrop::plate_rect(screen);
-    ui.painter().rect_stroke(
-        plate,
-        CornerRadius::same(metrics::RADIUS_LG),
-        Stroke::new(1.0_f32, skin.line()),
-        StrokeKind::Inside,
-    );
-    plate
 }
 
 /// A full-width 1 px `line` divider.

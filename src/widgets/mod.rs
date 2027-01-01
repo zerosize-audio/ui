@@ -27,7 +27,6 @@ pub use hardware::{
     StepBar, Waveform, caption_width, led, led_rgb, meter_ballistics, spinner,
 };
 pub use knob::{Knob, KnobSize, KnobStyle, paint_empty_ring, paint_ring};
-pub(crate) use layout::plate_frame;
 pub use layout::{Field, Label, body, faceplate, rule};
 pub use list::{ListResponse, PopupList};
 pub use nav::{Header, Readout, Spread, TabBar};

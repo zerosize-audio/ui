@@ -4,7 +4,7 @@
 //! Each plugin keeps its own renderer (VXT, Bluebox and K5000RS each draw their machine from a
 //! GLB model through an egui paint callback) and plugs it in by implementing [`Backdrop`].
 //! [`faceplate_with`] then fills the ground, steps and paints every layer in order, keeps the
-//! frame rate up while they move, and draws the faceplate frame on top.
+//! frame rate up while they move, and lays the header's and the tab bar's bands on top.
 
 use std::time::Duration;
 
@@ -84,20 +84,18 @@ struct Frame {
 
 /// [`faceplate`](crate::faceplate) with backdrop layers: fill the ground, give each layer the
 /// time step, page and pointer, paint them in order (first is deepest), request repaints
-/// while any moves, then draw the faceplate frame. Returns the faceplate rect.
+/// while any moves, then draw the [`bands`]. Returns the faceplate rect.
 pub fn faceplate_with(ui: &Ui, page: usize, layers: &mut [&mut dyn Backdrop]) -> Rect {
     chrome_with(ui, Chrome::Frame, page, layers)
 }
 
-/// How the page is framed.
+/// How much of the window the page takes. Both draw the same [`bands`] and no frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Chrome {
-    /// A 1 px `line` faceplate frame, 10 px in from the window, under the header (VXT,
-    /// Bluebox, K5000RS).
+    /// The faceplate: 10 px in from the window, under the header (Bluebox, K5000RS).
     #[default]
     Frame,
-    /// No frame: one full-width hairline under the header; the tab bar brings its own
-    /// (Digicore, compact editors).
+    /// Everything under the header, to the window's edges (Digicore, compact editors).
     Rules,
 }
 
@@ -168,14 +166,30 @@ pub fn chrome_with(ui: &Ui, chrome: Chrome, page: usize, layers: &mut [&mut dyn 
     if let Some(after) = soonest {
         ui.ctx().request_repaint_after(after);
     }
-    match chrome {
-        Chrome::Frame => crate::widgets::plate_frame(ui, screen),
-        Chrome::Rules => {
-            let y = screen.top() + metrics::HEADER_H - 0.5;
-            painter.hline(screen.x_range(), y, egui::Stroke::new(1.0_f32, skin.line()));
-            chrome.plate(screen)
-        }
+    bands(ui, screen);
+    chrome.plate(screen)
+}
+
+/// The bands behind the header and the tab bar, in [`Skin::band`] across `screen` (the whole
+/// editor), with the hairline under the header. The [`TabBar`](crate::TabBar) draws the one
+/// over the footer. [`chrome_with`] calls this; an editor that paints its own background calls
+/// it after that and before the header.
+pub fn bands(ui: &Ui, screen: Rect) {
+    let skin = Skin::current(ui.ctx());
+    let painter = ui.painter();
+    let header = metrics::header_rect(screen);
+    let footer = Rect::from_min_max(
+        egui::pos2(screen.left(), screen.bottom() - metrics::TABBAR_FROM_BOTTOM),
+        screen.max,
+    );
+    for band in [header, footer] {
+        painter.rect_filled(band, 0.0, skin.band());
     }
+    painter.hline(
+        screen.x_range(),
+        header.bottom() - 0.5,
+        egui::Stroke::new(1.0_f32, skin.line()),
+    );
 }
 
 /// Display scanlines (Bluebox): a 1 px line every third physical pixel at any zoom, drawn as
