@@ -3,7 +3,7 @@ name = "zerosize-x11"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
-description = "Keyboard focus for the windows of Zerosize Audio plugins on Linux (X11)."
+description = "Keyboard focus and threads for the windows of Zerosize Audio plugins on Linux (X11)."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/zerosize-audio/ui"
 

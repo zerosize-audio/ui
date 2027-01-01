@@ -1,16 +1,20 @@
-//! Keyboard focus for a plugin's window on X11.
+//! Keyboard focus for a plugin's window on X11, and the end of its thread ([`WindowThread`]).
 //!
 //! baseview leaves `Window::focus` and `Window::has_focus` as `unimplemented!()` on Linux, so an editor
 //! that asks for the keyboard when a text field opens panics, and the panic can end the host. An editor
 //! that doesn't ask gets no keys while the host's own window has the focus. The plugins' copies of
 //! baseview call these two functions there.
 //!
-//! Both take the window's X11 id and use a connection of their own, so that they work with any version
+//! The two take the window's X11 id and use a connection of their own, so that they work with any version
 //! of baseview. That is for a call now and then, not for one every frame.
 //!
 //! The crate is empty on other systems.
 
 #![cfg(target_os = "linux")]
+
+mod thread;
+
+pub use thread::{Stop, WindowThread};
 
 use x11rb::{
     CURRENT_TIME,
