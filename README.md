@@ -263,6 +263,8 @@ zerosize-dialog = { git = "https://github.com/zerosize-audio/ui", rev = "…" }
 zerosize-x11 = { git = "https://github.com/zerosize-audio/ui", rev = "…" }
 ```
 
+`baseview/` is baseview 0.4.2 with a fix for Linux: closing the editor waits until its thread has ended. Plugins with nice-plug take it with a line under `[patch.crates-io]`, see [`baseview/ZEROSIZE.md`](baseview/ZEROSIZE.md).
+
 ## Fonts and licences
 
 Geist and Geist Mono (SIL OFL 1.1, `assets/fonts/OFL.txt`) are embedded, at weight 400 and with hinting added so small text stays crisp on 1× displays. `assets/fonts/hint.py` makes them from the upstream variable fonts. Code: MIT OR Apache-2.0.

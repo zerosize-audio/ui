@@ -12,6 +12,8 @@ include = ["src/**", "assets/**", "examples/**", "README.md", "Cargo.toml", "LIC
 
 [workspace]
 members = ["dialog", "x11"]
+# Patched, and only for `[patch.crates-io]` in the plugins: see `baseview/ZEROSIZE.md`.
+exclude = ["baseview"]
 
 [dependencies]
 # Same egui as the plugins' nice-plug-egui, so `zerosize_ui` widgets take its `Ui` directly.
