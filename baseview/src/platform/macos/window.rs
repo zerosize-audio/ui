@@ -19,7 +19,8 @@ use crate::*;
 pub struct WindowHandle {
     mtm: MainThreadMarker,
     view: Weak<View<BaseviewView>>,
-    _window: Option<Retained<NSWindow>>,
+    /// Patched for the Zerosize kit: in a cell, so that `set_parent` can let it go.
+    owned_window: Cell<Option<Retained<NSWindow>>>,
     state: Rc<WindowSharedState>,
 }
 
@@ -62,7 +63,7 @@ impl WindowHandle {
 
         let (ns_view, state) = BaseviewView::new(init, parenting, final_size, mtm)?;
 
-        Ok(Self { mtm, state, _window: None, view: Weak::from_retained(&ns_view) })
+        Ok(Self { mtm, state, owned_window: None.into(), view: Weak::from_retained(&ns_view) })
     }
 
     pub fn create_window_standalone(
@@ -78,7 +79,7 @@ impl WindowHandle {
 
         let (view, state) = BaseviewView::new(init, parenting, final_size, mtm)?;
 
-        Ok(Self { mtm, state, view: Weak::from_retained(&view), _window: Some(window) })
+        Ok(Self { mtm, state, view: Weak::from_retained(&view), owned_window: Some(window).into() })
     }
 
     pub fn run_until_closed(self) -> Result<()> {
@@ -146,6 +147,10 @@ impl WindowHandle {
 
         autoreleasepool(|_| {
             BaseviewView::set_parent(view, new_parent.view.into_inner(view.mtm));
+            // Patched for the Zerosize kit: the view is in the host's window now. Upstream closed its own
+            // window but kept it, so it stayed first in the app's list of windows. A file dialog that found no
+            // main window then opened on it, which brought up an empty window.
+            drop(self.owned_window.take());
         });
 
         Ok(())
