@@ -2,6 +2,7 @@ mod context;
 mod cursor;
 mod damage;
 mod error;
+mod frame_timer;
 mod keyboard;
 mod timer;
 mod view;

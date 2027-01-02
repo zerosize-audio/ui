@@ -5,6 +5,7 @@ use super::window::WindowSharedState;
 use crate::dpi::{LogicalPosition, LogicalSize};
 use crate::host::Host;
 use crate::platform::macos::cursor::CursorManager;
+use crate::platform::macos::frame_timer::FrameTimer;
 use crate::platform::macos::timer::TimerManager;
 use crate::platform::*;
 use crate::tracing::warn;
@@ -75,8 +76,9 @@ pub(crate) struct BaseviewView {
 
     parenting: RefCell<ViewParentingType>,
     pub(crate) lifetime_tied_to_app: Cell<Option<Weak<NSApplication>>>,
-    display_link: OnceCell<Retained<CADisplayLink>>,
-    display_link_started: Cell<bool>,
+    /// Patched for the Zerosize kit: a display link only where the system has one.
+    frame_timer: OnceCell<FrameTimer>,
+    frame_timer_started: Cell<bool>,
 
     host: Host,
     pub(crate) cursor_manager: CursorManager,
@@ -106,8 +108,8 @@ impl BaseviewView {
             state: Rc::clone(&state),
 
             keyboard_state: KeyboardState::new(),
-            display_link: OnceCell::new(),
-            display_link_started: false.into(),
+            frame_timer: OnceCell::new(),
+            frame_timer_started: false.into(),
             window_handler: WindowHandlerContainer::new(),
             notification_center_observer: None.into(),
             parenting: ViewParentingType::Uninitialized.into(),
@@ -150,9 +152,7 @@ impl BaseviewView {
             let ns_filenames_pboard_type = unsafe { NSFilenamesPboardType };
             view.view.registerForDraggedTypes(&NSArray::from_slice(&[ns_filenames_pboard_type]));
 
-            let display_link = view.view.setup_display_link();
-            display_link.setPaused(true);
-            let Ok(()) = view.display_link.set(display_link) else { unreachable!() };
+            let Ok(()) = view.frame_timer.set(FrameTimer::new(view.view)) else { unreachable!() };
 
             let notifier_view = Weak::new(view.view);
             let observer = NotificationCenterObserver::register_window_key_change(move |n| {
@@ -195,14 +195,14 @@ impl BaseviewView {
     }
 
     pub fn set_next_frame_needed(&self, needed: bool) {
-        if self.display_link_started.get() == needed {
+        if self.frame_timer_started.get() == needed {
             return;
         };
 
-        let Some(display_link) = self.display_link.get() else { return };
+        let Some(frame_timer) = self.frame_timer.get() else { return };
 
-        display_link.setPaused(!needed);
-        self.display_link_started.set(needed);
+        frame_timer.set_paused(!needed);
+        self.frame_timer_started.set(needed);
     }
 
     pub fn close(this: ViewRef<Self>, from_host: bool) {
@@ -211,9 +211,9 @@ impl BaseviewView {
         this.notification_center_observer.take();
         this.window_handler.destroy();
 
-        if let Some(link) = this.display_link.get() {
-            link.setPaused(true);
-            link.invalidate();
+        if let Some(frame_timer) = this.frame_timer.get() {
+            frame_timer.set_paused(true);
+            frame_timer.invalidate();
         }
 
         let parenting = this.parenting.replace(ViewParentingType::Uninitialized);
@@ -278,7 +278,7 @@ impl BaseviewView {
         this.window_handler.use_handler(|h| h.on_event(event)).unwrap_or(EventStatus::Ignored)
     }
 
-    fn trigger_frame(this: ViewRef<Self>) {
+    pub(crate) fn trigger_frame(this: ViewRef<Self>) {
         let result = this.window_handler.use_handler(|h| {
             this.state.redraw_requested.set(false);
             h.draw()?;

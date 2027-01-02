@@ -263,7 +263,7 @@ zerosize-dialog = { git = "https://github.com/zerosize-audio/ui", rev = "…" }
 zerosize-x11 = { git = "https://github.com/zerosize-audio/ui", rev = "…" }
 ```
 
-`baseview/` is baseview 0.4.2 with two fixes. On Linux, closing the editor waits until its thread has ended. On macOS, no hidden window stays behind for a file dialog to open on. Plugins with nice-plug take it with a line under `[patch.crates-io]`, see [`baseview/ZEROSIZE.md`](baseview/ZEROSIZE.md).
+`baseview/` is baseview 0.4.2 with three fixes. On Linux, closing the editor waits until its thread has ended. On macOS, no hidden window stays behind for a file dialog to open on, and the editor opens before macOS 14 too, where it used to end the host. Plugins with nice-plug take it with a line under `[patch.crates-io]`, see [`baseview/ZEROSIZE.md`](baseview/ZEROSIZE.md).
 
 ## Fonts and licences
 

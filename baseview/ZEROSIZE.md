@@ -1,6 +1,6 @@
 # baseview for the Zerosize plugins
 
-This is [baseview](https://github.com/RustAudio/baseview) 0.4.2 from crates.io, with two changes. Search for
+This is [baseview](https://github.com/RustAudio/baseview) 0.4.2 from crates.io, with three changes. Search for
 "Patched for the Zerosize kit" to find them. The licences are baseview's own.
 
 - `src/platform/x11/window_thread.rs`: closing a window on Linux always waits for its thread. Upstream first
@@ -9,6 +9,9 @@ This is [baseview](https://github.com/RustAudio/baseview) 0.4.2 from crates.io, 
 - `src/platform/macos/window.rs`: a window on macOS that was opened without a parent and then gets one (as CLAP
   hosts and the Audio Unit do) lets its first, own window go. Upstream kept it, closed but in the app's list of
   windows. A file dialog that found no main window opened on it, and so brought up an empty window.
+- `src/platform/macos/frame_timer.rs`, used in `view.rs`: before macOS 14 a timer asks for the frames. Upstream
+  calls `-[NSView displayLinkWithTarget:selector:]` on every system. Older ones don't have it and raise an
+  Objective-C exception, which ends the host as soon as the editor opens.
 
 `Cargo.toml` leaves out upstream's examples and tests.
 
@@ -19,4 +22,4 @@ A plugin with baseview 0.4 uses it with:
 baseview = { git = "https://github.com/zerosize-audio/ui.git", branch = "main" }
 ```
 
-Remove it once a release of baseview has both.
+Remove it once a release of baseview has all three.
