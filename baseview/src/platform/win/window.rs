@@ -657,15 +657,17 @@ unsafe fn wnd_proc_inner(
         }
         WM_CHAR | WM_SYSCHAR | WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP
         | WM_INPUTLANGCHANGE => {
-            let opt_event = window_state.keyboard_state.borrow_mut().process_message(
-                window.as_raw(),
-                msg,
-                wparam,
-                lparam,
-            );
+            if !hook::was_left_to_host(window.as_raw(), msg, wparam, lparam) {
+                let opt_event = window_state.keyboard_state.borrow_mut().process_message(
+                    window.as_raw(),
+                    msg,
+                    wparam,
+                    lparam,
+                );
 
-            if let Some(event) = opt_event {
-                window_bv.handle_event(Event::Keyboard(event));
+                if let Some(event) = opt_event {
+                    hook::answer(window_bv.handle_event(Event::Keyboard(event)));
+                }
             }
 
             if msg != WM_SYSKEYDOWN {
