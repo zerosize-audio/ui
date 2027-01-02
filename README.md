@@ -162,7 +162,7 @@ Both keep the scale within 0.6–2.5× of the design. A plugin with its own rang
 | `Button` | 36 px outlined; `strong` for the primary action; `Icon::Dice / Stop / Play` |
 | `Capsule` | pill toggle with LED, for engine-wide switches in the header; `width` (with `Capsule::width_for`) keeps a row still when the text changes (START / STOP) |
 | `Segment` | inline options, accent underline on the chosen one, optional caption |
-| `AmountSlider` | 0..=1 amount with percentage (randomise AMOUNT) |
+| `AmountSlider` | 0..=1 amount with percentage (randomise AMOUNT, 3D OPACITY); with a `default`, a tick marks it and Alt-click returns to it |
 | `patch_stepper` | huge program number between ‹ › |
 | `Header` | 60 px top bar: wordmark, `Readout`s, status (`status_color` for an engine state), right-aligned tools |
 | `TabBar` | 80 px bottom navigation, accent dot over the active page |
@@ -224,17 +224,14 @@ let plate = zerosize_ui::faceplate_with(ui, page, &mut [&mut self.bg3d, &mut sel
 
 Take line and fog colours from the `Skin` passed to `shape` (`Skin::linear` gives shader-ready RGB), so the machine follows the plugin's skin.
 
-To let the user set how strongly the model shows, keep a 0..=1 value, return it from `Backdrop::opacity`, and put a slider on the settings page. The kit does the fading, so the renderer needs no opacity of its own:
+Every plugin draws its machine at an opacity of its own. To let the user change it, start from that opacity and put a slider on the setup page; 0 hides the machine, and above the default it gets stronger:
 
 ```rust
-// In `impl Backdrop for Bg3d`:
-fn opacity(&self) -> f32 { self.opacity }
-
-// On the settings page:
-ui.add(AmountSlider::new(&mut self.bg3d.opacity).caption("3D OPACITY"));
+let slider = AmountSlider::new(&mut opacity).caption("3D OPACITY").default(bg3d::DEFAULT_OPACITY);
+let resp = ui.add(slider);
+if resp.changed() { self.bg3d.set_opacity(opacity); }
+if resp.drag_stopped() || resp.clicked() { /* save the setting */ }
 ```
-
-It fades the layers under it too, so the model goes first. An editor that paints its 3D background without `faceplate_with` calls `zerosize_ui::fade(ui.painter(), rect, opacity)` right after it, before the bands and the controls.
 
 `Scanlines` is the ready-made Bluebox layer. `examples/snapshot.rs` has `WireBox`, a backdrop drawn with plain egui lines, to show the slot without GL.
 

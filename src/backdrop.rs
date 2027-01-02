@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use egui::{Color32, Painter, Pos2, Rect, Shape, TextureHandle, Ui};
+use egui::{Color32, Pos2, Rect, Shape, TextureHandle, Ui};
 
 use crate::{Skin, metrics};
 
@@ -70,13 +70,6 @@ pub trait Backdrop {
         None
     }
 
-    /// How strongly the layer shows, 0..=1: 1 as [`shape`](Self::shape) draws it, 0 not at all.
-    /// Return the plugin's setting here and the kit fades the layer with [`fade`]; the renderer
-    /// needs no opacity of its own. This fades the layers under it too, so put the 3D model first.
-    fn opacity(&self) -> f32 {
-        1.0
-    }
-
     /// What to draw over `rect` (the whole editor). Take colours from `skin` (lines from
     /// [`Skin::line`] / [`Skin::line_hi`] at low opacity, the accent sparingly; shaders use
     /// [`Skin::linear`]) so the backdrop follows the plugin's skin. `None` draws nothing.
@@ -90,8 +83,8 @@ struct Frame {
 }
 
 /// [`faceplate`](crate::faceplate) with backdrop layers: fill the ground, give each layer the
-/// time step, page and pointer, paint them in order (first is deepest) at their
-/// [`opacity`](Backdrop::opacity), request repaints while any moves, then draw the [`bands`]. Returns the faceplate rect.
+/// time step, page and pointer, paint them in order (first is deepest), request repaints
+/// while any moves, then draw the [`bands`]. Returns the faceplate rect.
 pub fn faceplate_with(ui: &Ui, page: usize, layers: &mut [&mut dyn Backdrop]) -> Rect {
     chrome_with(ui, Chrome::Frame, page, layers)
 }
@@ -165,7 +158,6 @@ pub fn chrome_with(ui: &Ui, chrome: Chrome, page: usize, layers: &mut [&mut dyn 
         layer.step(dt);
         if let Some(shape) = layer.shape(screen, &skin) {
             painter.add(shape);
-            fade(painter, screen, layer.opacity());
         }
         if let Some(after) = layer.repaint_after() {
             soonest = Some(soonest.map_or(after, |s| s.min(after)));
@@ -176,20 +168,6 @@ pub fn chrome_with(ui: &Ui, chrome: Chrome, page: usize, layers: &mut [&mut dyn 
     }
     bands(ui, screen);
     chrome.plate(screen)
-}
-
-/// Fades what is already painted in `rect` into the ground: at `opacity` 1 it stays as it is, at 0
-/// only [`Skin::ground`] is left. [`chrome_with`] does this for a layer's
-/// [`opacity`](Backdrop::opacity); an editor that paints its own 3D background calls it right
-/// after that and before the [`bands`] and the controls.
-pub fn fade(painter: &Painter, rect: Rect, opacity: f32) {
-    // A value that is no number counts as 1: a broken setting must not hide the model.
-    if opacity < 1.0 {
-        let veil = Skin::current(painter.ctx())
-            .ground
-            .gamma_multiply(1.0 - opacity.max(0.0));
-        painter.rect_filled(rect, 0.0, veil);
-    }
 }
 
 /// The bands behind the header and the tab bar, in [`Skin::band`] across `screen` (the whole

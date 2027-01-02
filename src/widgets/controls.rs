@@ -410,12 +410,14 @@ impl<S: AsRef<str>> Widget for Segment<'_, S> {
 }
 
 /// Horizontal 0..=1 amount: caption, 1 px track, 2 px accent fill, 14 px ink handle and the
-/// percentage. The randomise AMOUNT beside RANDOM / UNDO.
+/// percentage. The randomise AMOUNT beside RANDOM / UNDO, or the 3D model's opacity, which has a
+/// [`default`](Self::default).
 #[must_use = "add it with `ui.add(...)`"]
 pub struct AmountSlider<'a> {
     value: &'a mut f32,
     caption: &'a str,
     track: f32,
+    default: Option<f32>,
 }
 
 impl<'a> AmountSlider<'a> {
@@ -424,6 +426,7 @@ impl<'a> AmountSlider<'a> {
             value,
             caption: "AMOUNT",
             track: 180.0,
+            default: None,
         }
     }
     pub fn caption(mut self, caption: &'a str) -> Self {
@@ -433,6 +436,15 @@ impl<'a> AmountSlider<'a> {
     /// Track length in points (default 180).
     pub fn track(mut self, w: f32) -> Self {
         self.track = w;
+        self
+    }
+    /// The amount to start from, 0..=1: a tick marks it on the track and Alt-click returns to it.
+    #[allow(
+        clippy::should_implement_trait,
+        reason = "named as the other controls' default"
+    )]
+    pub fn default(mut self, default: f32) -> Self {
+        self.default = Some(default.clamp(0.0, 1.0));
         self
     }
 }
@@ -457,14 +469,20 @@ impl Widget for AmountSlider<'_> {
             ui.scope_id().with(("zs-amount", self.caption)),
             Sense::click_and_drag(),
         );
-        if (resp.dragged() || resp.clicked())
-            && let Some(pos) = resp.interact_pointer_pos()
+        let alt = ui.input(|i| i.modifiers.alt);
+        let to = match self.default {
+            // Alt-click resets, however the pointer moves until it is let go.
+            Some(default) if alt => resp.clicked().then_some(default),
+            _ if resp.dragged() || resp.clicked() => resp
+                .interact_pointer_pos()
+                .map(|pos| ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0)),
+            _ => None,
+        };
+        if let Some(v) = to
+            && (v - *self.value).abs() > f32::EPSILON
         {
-            let v = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
-            if (v - *self.value).abs() > f32::EPSILON {
-                *self.value = v;
-                resp.mark_changed();
-            }
+            *self.value = v;
+            resp.mark_changed();
         }
         let v = self.value.clamp(0.0, 1.0);
         paint_tracked(
@@ -484,6 +502,13 @@ impl Widget for AmountSlider<'_> {
             0.0,
             skin.accent,
         );
+        if let Some(default) = self.default {
+            p.vline(
+                track.left() + track.width() * default,
+                y - 6.0..=y + 6.0,
+                Stroke::new(1.0_f32, skin.ink_2()),
+            );
+        }
         p.circle_filled(
             Pos2::new(track.left() + track.width() * v, y),
             7.0,
