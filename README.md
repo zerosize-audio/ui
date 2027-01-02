@@ -224,6 +224,18 @@ let plate = zerosize_ui::faceplate_with(ui, page, &mut [&mut self.bg3d, &mut sel
 
 Take line and fog colours from the `Skin` passed to `shape` (`Skin::linear` gives shader-ready RGB), so the machine follows the plugin's skin.
 
+To let the user set how strongly the model shows, keep a 0..=1 value, return it from `Backdrop::opacity`, and put a slider on the settings page. The kit does the fading, so the renderer needs no opacity of its own:
+
+```rust
+// In `impl Backdrop for Bg3d`:
+fn opacity(&self) -> f32 { self.opacity }
+
+// On the settings page:
+ui.add(AmountSlider::new(&mut self.bg3d.opacity).caption("3D OPACITY"));
+```
+
+It fades the layers under it too, so the model goes first. An editor that paints its 3D background without `faceplate_with` calls `zerosize_ui::fade(ui.painter(), rect, opacity)` right after it, before the bands and the controls.
+
 `Scanlines` is the ready-made Bluebox layer. `examples/snapshot.rs` has `WireBox`, a backdrop drawn with plain egui lines, to show the slot without GL.
 
 ![Digicore PLAY page in the kit, with the WireBox backdrop](docs/play-studio.png)

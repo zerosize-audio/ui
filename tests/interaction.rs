@@ -409,3 +409,73 @@ fn backdrop_layers_are_prepared_stepped_paged_and_painted() {
     assert_eq!((probe.prepared, probe.steps, probe.shapes), (4, 4, 4));
     assert_eq!(probe.pages, vec![0, 3], "page changes only");
 }
+
+/// A layer that fills the editor with one colour, at an opacity.
+struct Flat(egui::Color32, f32);
+
+impl zerosize_ui::Backdrop for Flat {
+    fn opacity(&self) -> f32 {
+        self.1
+    }
+    fn shape(&mut self, rect: Rect, _: &Skin) -> Option<egui::Shape> {
+        Some(egui::Shape::rect_filled(rect, 0.0, self.0))
+    }
+}
+
+/// The colour in the middle of the page after the fills over it, blended as the GPU does.
+fn page_colour(layers: &mut [&mut dyn zerosize_ui::Backdrop]) -> [u8; 4] {
+    let ctx = egui::Context::default();
+    zerosize_ui::install(&ctx, Skin::STUDIO);
+    let screen = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
+    let input = egui::RawInput {
+        screen_rect: Some(screen),
+        ..Default::default()
+    };
+    let mut out = ctx.run_ui(input, |ui| {
+        zerosize_ui::faceplate_with(ui, 0, layers);
+    });
+    out.textures_delta.clear();
+    let mut colour = egui::Color32::TRANSPARENT;
+    for clipped in &out.shapes {
+        if let egui::Shape::Rect(r) = &clipped.shape
+            && r.rect.contains(screen.center())
+        {
+            colour = colour.blend(r.fill);
+        }
+    }
+    colour.to_array()
+}
+
+#[test]
+fn a_backdrop_shows_at_its_opacity() {
+    let ground = Skin::STUDIO.ground;
+    let line = Skin::STUDIO.ink;
+    for (opacity, share) in [
+        (1.0, 1.0),
+        (0.5, 0.5),
+        (0.25, 0.25),
+        (0.0, 0.0),
+        (-1.0, 0.0),
+        (2.0, 1.0),
+        (f32::NAN, 1.0),
+    ] {
+        let got = page_colour(&mut [&mut Flat(line, opacity)]);
+        for (got, (g, l)) in got
+            .into_iter()
+            .zip(ground.to_array().into_iter().zip(line.to_array()))
+        {
+            let want = f32::from(g) + (f32::from(l) - f32::from(g)) * share;
+            assert!(
+                (f32::from(got) - want).abs() <= 1.5,
+                "opacity {opacity}: {got}, not {want}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_layer_over_the_model_keeps_its_strength() {
+    let over = egui::Color32::from_rgb(200, 30, 60);
+    let got = page_colour(&mut [&mut Flat(Skin::STUDIO.ink, 0.2), &mut Flat(over, 1.0)]);
+    assert_eq!(got, over.to_array());
+}
